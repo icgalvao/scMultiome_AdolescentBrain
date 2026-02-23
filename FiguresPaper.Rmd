@@ -1,0 +1,2681 @@
+---
+title: Figures for Paper
+date: "Compiled: `r Sys.Date()`"
+output: 
+  html_document:
+    code_folding: hide
+    df_print: paged 
+    theme: flatly
+    toc: true
+    toc_float: true
+    number_sections: true
+params:
+  functions_file: "/home/sc-analysis/analysis/functions.R"
+  functions_mcgill_file: "/home/sc-analysis/analysis/functions_mcgill.R"
+  metadata: "/home/sc-analysis/analysis/metadata/metadata_CZI_PhaseII.rds"
+  region: NULL
+---
+
+
+# Setup
+
+Load libraries and functions:
+
+```{r setup, message = FALSE, warning=FALSE}
+library(Seurat, lib.loc = "/home/sc-analysis/R/x86_64-pc-linux-gnu-library/4.1")
+library(SeuratObject, lib.loc = "/home/sc-analysis/R/x86_64-pc-linux-gnu-library/4.1")
+library(SeuratData, lib.loc = "/home/sc-analysis/R/x86_64-pc-linux-gnu-library/4.1")
+library(Signac, lib.loc = "/home/sc-analysis/R/x86_64-pc-linux-gnu-library/4.1")
+library(Azimuth, lib.loc = "/home/sc-analysis/R/x86_64-pc-linux-gnu-library/4.1")
+library(tidyverse)
+library(glue)
+library(reshape2)
+library(pheatmap)
+library(RColorBrewer)
+library(cowplot)
+library(xlsx)
+library(ArchR)
+library(scProportionTest)
+
+source(params$functions_file)
+source(params$functions_mcgill_file)
+
+set.seed(1234)
+
+knitr::opts_chunk$set(warning = FALSE, message=FALSE)
+```
+
+
+# Configuration 
+
+```{r}
+if (!is.null(params$region)){
+  regname <- params$region
+  reg <- paste0("_", regname)
+} else {
+  regname <- ""
+  reg <- regname
+}
+
+```
+
+
+# Load data 
+
+```{r}
+so <- readRDS(paste0("outs/5.3_so_multiome_CleanFinalObject.rds"))
+
+cortex <- readRDS("outs/5.2_so_multiome_CreateRegionObject_Cortex.rds")
+hip <- readRDS("outs/5.2_so_multiome_CreateRegionObject_Hippocampus.rds")
+amy <- readRDS("outs/5.2_so_multiome_CreateRegionObject_Amygdala.rds")
+
+sex_genes <- readRDS("~/analysis/sex_genes.rds")
+```
+
+
+# Define themes and palettes 
+
+```{r}
+# See all archR palettes
+for (i in (1:length(ArchRPalettes))) print(seePalette(ArchRPalettes[[i]]) + ggtitle(names(ArchRPalettes)[i]))
+```
+
+
+```{r}
+# Assemble a palette
+## helper: coolors.com
+
+## Set colors for all excitatory neurons (Upper-layer IT, deep-layer IT, deep-layer CT/6b, deep-layer NP, amygdala excitatory, hippocampal CA1-3, hippocampal DG)
+### 7 types of exc neurons - 4 types for cortical excitatory neurons, 3 types for amygdala and hippocampal neurons 
+### Shades of blue
+# blues <- c("#239ed3","#36c6d3","#55b3f1","#8eccf5","#107ac1","#13649a","#0d4495")
+# names(blues) <- c("Upper-layer IT", "Deep-layer IT", "Deep-layer CT/6b", "Deep-layer NP", "Amygdala excitatory", "Hippocampal CA1-3", "Hippocampal DG")
+# seePalette(blues)
+# 4 types of cortical neurons - shades of maroon 
+maroons <- c("#372426ff", "#5a2535ff", "#7b5466ff", "#a38c96ff")
+names(maroons) <- c("Upper-layer IT", "Deep-layer IT", "Deep-layer CT/6b", "Deep-layer NP")
+# 3 types of excitory amygdala and hippocampal neurons - shades of green 
+greens <- c("#4c6838ff", "#80976dff", "#c1cdb5ff")
+names(greens) <- c("Amygdala excitatory", "Hippocampal CA1-3", "Hippocampal DG")
+
+seePalette(c(maroons, greens))
+
+## Set colors for all inhibitory neurons (CGE interneuron, MGE interneuron, Lamp5/Chd)
+### 3 types
+# ### Shades of purple 
+# purples <- c("#5d10a9","#7845ed","#AE90F4")
+# names(purples) <- c("LAMP5/Chd", "MGE interneuron", "CGE interneuron")
+# seePalette(purples)
+# 3 shades of red 
+reds <- c("#C33636", "#a36250ff", "#dcc8bfff")
+names(reds) <- c("LAMP5/Chd", "MGE interneuron", "CGE interneuron")
+
+## Set colors for oligodendrocyte lineage (OPC, COP and oligodendrocyte)
+### 3 types 
+# ### Shades of green 
+# greens <- c("#A3D58C", "#5EA253", "#378C2C")
+# names(greens) <- c("OPC", "COP", "Oligodendrocyte")
+# seePalette(greens)
+# Shades of blue 
+blues <- c("#354775ff", "#69819dff", "#a0b6d3ff")
+names(blues) <- c("OPC", "COP", "Oligodendrocyte")
+
+seePalette(blues)
+
+## Set palette for other cell types - different lineages (astrocytes, fibroblast, microglia, vascular)
+# others <- c(Astrocyte="#D32222", Vascular="#FF70A6", Microglia="#F2822C", Fibroblast="#FFCB47")
+others <- c(Microglia="#e1bb40ff", Fibroblast="#F7962E", Astrocyte="#F15F30", Vascular="#635D5C")
+seePalette(others)
+
+## Join it all together 
+# pal_CZI <- c(blues, purples, greens, others)
+pal_CZI <- c(maroons, greens, reds, blues, others)
+seePalette(pal_CZI)
+```
+
+```{r}
+# For the region colors, we are going to use the ArchR palette
+region_pal <- ArchRPalettes$purpleOrange[c("1", "3", "4")]
+names(region_pal) <- c("Amygdala", "Cortex", "Hippocampus")
+
+seePalette(region_pal)
+```
+```{r}
+# Define pallete for ages - viridis
+# Childhood and adolescence are going to be intermediary colors 
+period_pal <- c("#341f6dff", "#a3c4c0ff")
+names(period_pal) <- c("Childhood", "Adolescence")
+
+seePalette(period_pal)
+```
+
+```{r}
+# Sample palette 
+sample_pal <- set_qual_pal(length(unique(so$sample))) # 13
+names(sample_pal) <- sort(unique(so$sample))
+
+seePalette(sample_pal)
+```
+
+```{r}
+# Set order for umap legends 
+ct_ordered <- c("Upper-layer IT", "Deep-layer IT", "Deep-layer CT/6b", "Deep-layer NP", "Amygdala excitatory", "Hippocampal CA1-3", "Hippocampal DG", "CGE interneuron", "MGE interneuron", "LAMP5/Chd", "Astrocyte", "Fibroblast", "Microglia", "OPC", "COP", "Oligodendrocyte", "Vascular")
+```
+
+
+```{r}
+# Define clean theme for umaps - add axis on inkscape
+theme_umap <- theme(axis.line = element_blank(), 
+                    axis.title = element_blank(),
+                    axis.text = element_blank(), 
+                    axis.ticks = element_blank(), 
+                    plot.title = element_blank())
+
+```
+
+
+```{r}
+# Create a palette for age 
+# Discretize the viridis palette into 6 colors 
+library(viridisLite)
+age_pal <- viridis(6)
+names(age_pal) <- c(6,9,10,11,14,15)
+
+seePalette(age_pal)
+```
+
+```{r}
+#' Plot Permutation Results
+#'
+#' @importFrom forcats fct_reorder
+#' @importFrom dplyr desc case_when
+#' @importFrom ggplot2 ggplot aes geom_pointrange theme_bw geom_hline
+#' coord_flip scale_color_manual
+#'
+#' @param sc_utils_obj sc_utils object
+#' @param FDR_threshold FDR value cutoff for significance
+#' @param log2FD_threshold Absolute value of log2FD cutoff for significance
+#' @param order_clusters Whether to order the clusters by observed log2FD
+#'
+#' @rdname permutation_plot-function
+#'
+#' @export
+
+permutation_plot <- function(
+	sc_utils_obj,
+	FDR_threshold = 0.05,
+	log2FD_threshold = log2(1.5),
+	order_clusters = TRUE
+) {
+
+	## Retrieve results.
+	plot_data <- copy(sc_utils_obj@results$permutation)
+	
+	# Keep ordered clusters (according to factor levels):
+	
+	# For cell types:
+
+	if (str_detect(unique(plot_data$clusters)[1], "\\d+", negate = TRUE)){
+	plot_data <- plot_data %>% 
+	  mutate(clusters = factor(clusters, levels = rev(sort(unique(plot_data$clusters)))))
+	
+	# For subclusters 
+	} else{ 
+	  plot_data <- plot_data %>% 
+	    mutate(index = as.numeric(str_extract(clusters, "\\d+"))) %>% 
+	    arrange(index) %>% 
+	    mutate(clusters = factor(clusters, levels = rev(sort(unique(plot_data$clusters)))))
+	    
+	 }
+	
+
+	## Mark the significant results.
+	plot_data[, significance := ifelse(
+		FDR < FDR_threshold & abs(obs_log2FD) > log2FD_threshold,
+		paste("FDR <", FDR_threshold, "& abs(Log2FD) >", round(log2FD_threshold, 2)),
+		"n.s."
+	)]
+
+	plot_data[, significance := factor(significance, levels = c(
+		paste("FDR <", FDR_threshold, "& abs(Log2FD) >", round(log2FD_threshold, 2)),
+		"n.s."
+	))]
+
+	## Order the clusters by observed log2FD if requested.
+	if (order_clusters) {
+		plot_data[, clusters := fct_reorder(factor(clusters), desc(obs_log2FD))]
+	}
+
+	## Plot the results.
+	p <- ggplot(plot_data, aes(x = clusters, y = obs_log2FD)) +
+		geom_pointrange(aes(ymin = boot_CI_2.5, ymax = boot_CI_97.5, color = significance)) +
+		theme_bw() +
+		geom_hline(yintercept = log2FD_threshold, lty = 2) +
+		geom_hline(yintercept = -log2FD_threshold, lty = 2) +
+		geom_hline(yintercept = 0) +
+		scale_color_manual(values = c("salmon", "grey")) +
+		coord_flip()
+
+	return(p)
+}
+```
+
+
+Load theme for plots
+
+```{r}
+
+RLG_theme_V2 <- theme(axis.line = element_line(colour = "black"),
+                       axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1, size = 8),
+                       axis.title=element_text(size=14),
+                       text = element_text(size = 14),
+                       legend.title = element_text(size = 10), 
+                       legend.text = element_text(size = 10),
+                       plot.title = element_text(size = 14, face = "bold"))
+
+```
+
+Load cell proportion bar plot function
+
+```{r}
+
+# DESCRIPTION: Function to plot wt and ko sample cell population comparison
+## For each sample, proportion of each cell type class are calculated. 
+## Mean proportions for each cell type across the replicates are plotted as a bar plot for each genotype.
+## Error bars are added to display either the "SEM" (standard error mean) or "SD" (standard deviation). 
+
+###### PARAMETERS ######
+
+# df = seurat object metadata dataframe
+## Notes:
+#### - Sample column in metadata should be called "orig.ident", otherwise need to modify script
+#### - This function also assumes that there is a column in metadata called "genotype" where cells are differentiated by the genotype corresponding to each cell
+
+# lvl_analysis = name of column in metadata that has cell type predictions
+## Examples are: "lvl1_merged_predictions", "lvl2_merged_predictions", "lvl3_merged_predictions"
+
+# stat = Statistical metric to show error bars in bar plots
+## Available options are: 
+### - "SEM" = Standard Error Mean  
+### - "SD" = Standard Deviation
+
+########################
+
+wt_ko_cell_pop_bar_plot <- function(df, lvl_analysis = "LEVEL", stat = "SD"){
+
+# Subset column from metadata dataframe pertaining to the analysis level as well as sample information
+cell_pop_df <- df %>% select(!!sym(lvl_analysis), orig.ident, genotype)
+  
+# Calculate counts of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  group_by(orig.ident) %>% 
+  mutate(total_sample_count = n()) %>%
+  group_by(!!sym(lvl_analysis), orig.ident) %>% 
+  mutate(celltype_count = n()) %>% 
+  ungroup() %>% 
+  distinct()
+
+# Calculate proportions of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  mutate(prop_celltype = celltype_count / total_sample_count)
+
+# SEM
+if (stat == "SEM") {
+  
+    message("@ ERROR BAR: SEM")
+  
+      # Calculate mean and standard error of the mean (SEM) for each group
+      summary_data <- cell_pop_df %>%
+        group_by(!!sym(lvl_analysis), genotype) %>%
+        summarize(mean_prop_celltype = mean(prop_celltype),
+                  sem_prop_celltype = sd(prop_celltype) / sqrt(n()))
+      
+      #Plot
+      p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = !!sym(lvl_analysis), fill = as.factor(genotype))) +
+                  geom_bar(stat = "identity", position = position_dodge()) +
+                  geom_errorbar(aes(xmin = mean_prop_celltype - sem_prop_celltype, 
+                                    xmax = mean_prop_celltype + sem_prop_celltype),
+                                position = position_dodge(width = 0.9), 
+                                width = 0.5) +  # adjust width of error bars as needed
+                  theme_bw() +
+                  RLG_theme_V2 +
+                  xlab("Cell Type Proportion") +
+                  ylab("Cell Types") 
+      
+      plot(p1)
+      
+} else if (stat == "SD"){ 
+
+      message("@ ERROR BAR: SD")
+  
+      # Calculate mean and standard deviation (SD) for each group
+      summary_data <- cell_pop_df %>%
+        group_by(!!sym(lvl_analysis), genotype) %>%
+        summarize(mean_prop_celltype = mean(prop_celltype),
+                  sd_prop_celltype = sd(prop_celltype))
+      
+      #Plot
+      p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = !!sym(lvl_analysis), fill = as.factor(genotype))) +
+                  geom_bar(stat = "identity", position = position_dodge()) +
+                  geom_errorbar(aes(xmin = mean_prop_celltype - sd_prop_celltype, 
+                                    xmax = mean_prop_celltype + sd_prop_celltype),
+                                position = position_dodge(width = 0.9), 
+                                width = 0.5) +  # adjust width of error bars as needed
+                  theme_bw() +
+                  RLG_theme_V2 +
+                  xlab("Cell Type Proportion") +
+                  ylab("Cell Types")
+      
+      plot(p1)
+
+} else{
+  message("@ERROR: STAT PROVIDED IS INCORRECT. USE ONE OF THE FOLLOWING: SEM or SD")
+}
+
+}
+
+```
+
+
+# Figure 1 - Overview 
+
+## UMAPs colored by annotation 
+
+OBS: regarding the ontology, the splatter supercluster was named for its splatter-like appearance on the t-SNE.The miscellaneous supercluster contained lymphocytes and very rare neuronal cell types (in total only 25,000 cells); the sparsity of these cells on the neighborhood graph likely drove this grouping.
+
+```{r, fig.width=6, fig.height = 4}
+
+so$annot <- factor(so$annot, levels = ct_ordered)
+
+p <- DimPlot(so, 
+             group.by = "annot",
+             reduction = "umap.joint", 
+             cols = pal_CZI) + 
+  theme_umap
+#p <- set_alpha(p, 0.3)
+p
+
+# Export svg 
+ggsave("outs/Figures/Figure1B_UMAP_coloredbyAnnot.png", 
+       plot = p,
+       height = 4, 
+       width = 6)
+```
+
+## UMAP colored by region 
+
+```{r}
+p <- DimPlot(so, 
+        group.by = "region", 
+        reduction = "umap.joint",
+        cols = region_pal,
+        #order = c("Amygdala", "Hippocampus")
+        ) + 
+  theme_umap
+p <- set_alpha(p, 0.015)
+p
+
+ggsave("outs/Figures/Figure1_UMAP_coloredByRegion.png",
+       height = 4, 
+       width = 5) 
+
+```
+
+
+```{r, fig.width = 9}
+
+DimPlot(so, 
+        group.by = "region",
+        split.by = "region",
+        reduction = "umap.joint",
+        cols = region_pal,
+        #order = c("Amygdala", "Hippocampus")
+        ) + 
+  theme_umap
+
+ggsave("outs/Figures/Figure1_UMAP_splitByRegion.png",
+       height = 4, 
+       width = 7) 
+
+```
+
+## UMAPs colored by age 
+
+```{r}
+so$age <- as.numeric(as.character(so$age))
+
+# p <- FeaturePlot(so, 
+#         feature = "age",
+#         reduction = "umap.joint"
+#         ) + 
+#   scale_color_viridis(breaks = c(6, 9, 12, 15)) + 
+#   theme_umap 
+
+p <- DimPlot(so, 
+        group.by = "age", 
+        reduction = "umap.joint",
+        cols = age_pal,
+        #order = c("Amygdala", "Hippocampus")
+        ) + 
+  theme_umap
+
+p <- set_alpha(p, 0.015)
+p
+
+ggsave("outs/Figures/Figure1_UMAP_coloredByAge.png",
+       height = 4,
+       width = 5)
+```
+
+
+## UMAPs for each region 
+
+```{r}
+for (reg in c(amy, cortex, hip)){
+  
+  reg$annot <- factor(reg$annot, levels = ct_ordered)
+
+p <- DimPlot(reg, 
+             group.by = "annot",
+             reduction = "umap.joint", 
+             cols = pal_CZI) + 
+  theme_umap
+
+  print(p)
+  
+}
+```
+
+## Barplot of cell type composition in each region 
+
+
+```{r}
+# Use entire object (all regions)
+ctc <- so@meta.data %>% 
+  dplyr::count(region, annot)
+
+ctc
+```
+
+```{r, fig.width = 12, fig.height = 3}
+ctc$region <- factor(ctc$region, levels = rev(c("Amygdala", "Cortex", "Hippocampus")))
+ctc$annot <- factor(ctc$annot, levels = rev(ct_ordered))
+
+# Make bar plot of cellular composition 
+ggplot(ctc, aes(x = region, y = n, fill = annot)) +
+  geom_col(position = "fill") +
+  coord_flip() +
+  labs(x = "Region", y = "Cell type proportion") +
+  scale_fill_manual(values  = pal_CZI) +
+  guides(fill = guide_legend(ncol=2, reverse = TRUE)) +
+  theme_classic() +
+  theme(axis.text = element_text(color = "black"),
+        axis.text.x = element_text(size = 14),
+        axis.text.y = element_text(size = 16),
+        axis.title = element_text(size = 17),
+        legend.title = element_blank(),
+        legend.text = element_text(size = 14))
+
+# Export as svg 
+ggsave("outs/Figures/Figure1_Barplot_CellularComposition_Regions_entireObject.svg",
+       height = 3,
+       width = 12)
+```
+
+## Barplots of age distribution in each cell type 
+
+```{r, fig.width = 8, fig.height=1}
+df_plot <- so@meta.data %>% 
+  dplyr::count(annot, age) %>% 
+  group_by(annot) %>% 
+  dplyr::mutate(total = sum(n), prop = n/total, age = factor(age, levels = sort(unique(so$age))))
+
+ggplot(df_plot, aes(x = 1, y = prop, fill = age)) +
+  coord_flip() +
+  geom_col(position = "fill") +
+  facet_wrap(~ annot, ncol = length(unique(df_plot$annot))) +
+  scale_fill_manual(values = age_pal) + 
+  theme_classic() +
+  theme(axis.line = element_blank(), 
+        axis.ticks = element_blank(), 
+        axis.title = element_blank(), 
+        axis.text = element_blank())
+  
+ggsave("outs/Figures/Figure1_Barplot_AgeDistributionInEachCellType.svg", 
+       width = 8, 
+       height = 1)
+```
+
+## Barplots of region distribution in each cell type 
+
+```{r, fig.width = 8, fig.height=1}
+df_plot <- so@meta.data %>% 
+  dplyr::count(annot, region) %>% 
+  group_by(annot) %>% 
+  dplyr::mutate(total = sum(n), prop = n/total)
+
+ggplot(df_plot, aes(x = 1, y = prop, fill = region)) +
+  coord_flip() +
+  geom_col(position = "fill") +
+  facet_wrap(~ annot, ncol = length(unique(df_plot$annot))) +
+  scale_fill_manual(values = region_pal) + 
+  theme_classic() +
+  theme(axis.line = element_blank(), 
+        axis.ticks = element_blank(), 
+        axis.title = element_blank(), 
+        axis.text = element_blank())
+  
+ggsave("outs/Figures/Figure1_Barplot_RegionDistributionInEachCellType.svg", 
+       width = 8, 
+       height = 1)
+```
+
+
+
+## Dot plot of canonical marker genes 
+
+```{r, fig.height=6, fig.width= 16}
+DefaultAssay(so) <- "RNA"
+
+# Markers for excitatory neurons, inhibitory neurons, astrocytes, fibroblast, microglia, opc, oligodendrocyte, and vascular markers
+EN_markers <- c("R3HDM1", "SLC17A7")
+astro_markers <- c("SLC1A2", "AQP4") 
+fibro_markers <- c("COL1A2", "COLEC12")
+vascular_markers <- c("FLT1", "ABCB1")
+micro_markers <- c("PTPRC", "DOCK8")
+OPC_markers <- c("PDGFRA", "TNR")
+oligo_markers <- c("PLP1", "MOBP")
+markers <- c(EN_markers, IN_markers, astro_markers, fibro_markers, micro_markers, OPC_markers, oligo_markers, vascular_markers)
+
+# Invert order of labels for dot plot
+so$annot.rev <- factor(so$annot, levels = rev(ct_ordered))
+
+DotPlot(so,
+        features = rev(markers),
+        group.by = "annot",
+        cols = "RdBu", 
+        dot.scale = 8, 
+        #scale = FALSE
+        ) + 
+  theme(axis.text.x = element_text(angle = 90, size = 8, hjust = 1), axis.text.y = element_text(size = 12)) + 
+  coord_flip()
+
+# Save svg 
+ggsave("outs/Figures/Figure1E_DotPlot_Markers_RNA.svg", 
+       height = 6, 
+       width = 16)
+```
+
+
+## Dot plot of gene activity for each cell type 
+
+```{r}
+gene.activities <- readRDS("outs/10.2_GeneActivityMatrix_entireObject.rds")
+```
+
+```{r}
+so[["gene.activity"]] <- CreateAssayObject(counts = gene.activities)
+so <- NormalizeData(
+  object = so,
+  assay = 'gene.activity',
+  normalization.method = 'LogNormalize',
+  scale.factor = median(so$nCount_RNA)
+)
+```
+
+```{r, fig.height=6, fig.width= 16}
+DefaultAssay(so) <- "gene.activity"
+
+
+DotPlot(so,
+        features = rev(markers),
+        group.by = "annot",
+        assay = "gene.activity",
+        cols = "PRGn", 
+        dot.scale = 8, 
+        #scale = FALSE
+        ) + 
+  theme(axis.text.x = element_text(angle = 90, size = 8, hjust = 1),
+        axis.text.y = element_text(size = 12)) + 
+  coord_flip()
+
+# Save svg 
+ggsave("outs/Figures/Figure1F_Markers_ATAC_GeneActivity.svg", 
+       height = 6, 
+       width = 16)
+
+```
+
+Or we can also do it with the promoters matrix
+
+```{r, fig.height=6, fig.width= 16}
+promoters <- readRDS("outs/aux_promotersAssay.rds")
+
+# Select the same cells as in the Seurat object 
+promoters <- promoters[,colnames(so)]
+so[["promoters"]] <- CreateAssay5Object(counts = promoters)
+
+# Normalize it like RNA data
+so <- NormalizeData(
+  object = so,
+  assay = 'promoters',
+  normalization.method = 'LogNormalize',
+  scale.factor = median(so$nCount_promoters)
+)
+
+DotPlot(so,
+        features = rev(markers),
+        group.by = "annot",
+        assay = "promoters",
+        cols = "PRGn", 
+        dot.scale = 8, 
+        #scale = FALSE
+        ) + 
+  theme(axis.text.x = element_text(angle = 90, size = 8, hjust = 1),
+        axis.text.y = element_text(size = 12)) + 
+  coord_flip()
+
+ggsave("outs/Figures/Figure1F_Markers_promoters_GeneActivity.svg", 
+       height = 6, 
+       width = 16)
+
+```
+
+
+
+# Figure 2 - Cell type eRegulons
+
+Check FiguresPaper.ipynb
+
+
+# Figure 3 - Age-associated eRegulons 
+
+## Load data 
+
+```{r}
+setwd("~/analysis/process-multiome-CZI-PhaseII/16_SCENICplus/16.8_psupertime")
+
+library(readxl)
+data <- read_excel("results/objects/psupertime_relevant_eregulons.xlsx", sheet = "entireObject")
+data <- data %>% 
+  mutate(class = ifelse(str_detect(eregulon, "\\+/\\+|\\+/-"), "Activator", "Repressor")) %>% 
+  # Focus just on activators 
+  dplyr::filter(class == "Activator") %>% 
+  replace_na(list(linear_adj_r_squared_gene_based = 0, linear_adj_r_squared_region_based = 0)) %>% 
+  # mutate(beta_max = pmax(beta_gene_based, beta_region_based, na.rm = TRUE), beta_min = pmin(beta_gene_based, beta_region_based, na.rm = TRUE), coeff_max = pmax(coeff_estimate_gene_based, coeff_estimate_region_based, na.rm = TRUE), coeff_min = pmin(coeff_estimate_gene_based, coeff_estimate_region_based, na.rm = TRUE)) %>%
+  filter(mean_tf_expression > 0.1, pct_tf_expression > 0.25)
+
+
+# Get if the selected eregulon was gene or region-based 
+data <- data %>%
+  mutate(
+    selected_eregulon_based = case_when(
+      is.na(coeff_estimate_gene_based) ~ "region",
+      is.na(coeff_estimate_region_based) ~ "gene",
+      correlation == "Positive" & coeff_estimate_gene_based > coeff_estimate_region_based ~ "gene",
+      correlation == "Positive" ~ "region", 
+      correlation == "Negative" & coeff_estimate_gene_based < coeff_estimate_region_based ~ "gene",
+      correlation == "Negative" ~ "region"
+      )
+    )
+
+# Get correct statistics
+data <- data %>%
+  mutate(
+    beta = ifelse(selected_eregulon_based == "gene", beta_gene_based, beta_region_based), 
+    coeff = ifelse(selected_eregulon_based == "gene", coeff_estimate_gene_based, coeff_estimate_region_based),
+    linear_adj_r_squared = ifelse(selected_eregulon_based == "gene", linear_adj_r_squared_gene_based, linear_adj_r_squared_region_based),
+    p.value = ifelse(selected_eregulon_based == "gene", coeff_p_value_gene_based, coeff_p_value_region_based),
+    linear_p_value = ifelse(selected_eregulon_based == "gene", linear_p_value_gene_based, linear_p_value_region_based),
+    mean_auc_in_celltype = ifelse(selected_eregulon_based == "gene", mean_auc_in_celltype_gene_based, mean_auc_in_celltype_region_based)
+  )
+
+# Get the name of the correct regulon (if its region or gene-based)
+data <- data %>%
+  mutate(
+    selected_eregulon_name = ifelse(selected_eregulon_based == "gene", symbol_gene_based, symbol_region_based)
+  ) %>% 
+  mutate(selected_eregulon_formatted = str_replace_all(selected_eregulon_name, "\\.", "-"))
+
+
+# Filter for eRegulons with a adjusted R-squared bigger than 0.1, mean activity >= 0.1
+cts <- c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")
+filtered_data <- data %>% 
+  filter(linear_adj_r_squared >= 0.1,
+         mean_auc_in_celltype >= 0.1, 
+         celltype %in% cts) %>% 
+  dplyr::filter(!(celltype == "Oligodendrocyte" & eregulon %in% c("KLF9_direct_+/-", "VEZF1_direct_+/-")), !(celltype == "Excitatory" & eregulon == "ZNF382_direct_+/+")) #upregulated and downregulated if gene or region-based - weird 
+
+
+
+
+
+# Get AUC values 
+auc = "gene"
+auc_dir <- "~/analysis/process-multiome-CZI-PhaseII/16_SCENICplus/scplus_pipeline_downsampled/Snakemake/outs/analysis/outs/"
+mat <- HDF5Array::H5ADMatrix(paste0(auc_dir, "16.4_eRegulon_", auc, "_AUC.h5ad"))
+cells <- readLines(paste0(auc_dir, "16.4_eRegulon_", auc, "_AUC_rows.tsv"))[-1]
+features <- readLines(paste0(auc_dir, "16.4_eRegulon_", auc, "_AUC_columns.tsv"))[-1]
+rownames(mat) <- features
+colnames(mat) <- cells 
+metadata <- read.csv(file.path(auc_dir, "16.4_scplus_metadata.csv"))
+so_gene <- CreateSeuratObject(counts = mat, meta.data = metadata)
+# Read region eregulon AUC 
+auc = "region"
+auc_dir <- "~/analysis/process-multiome-CZI-PhaseII/16_SCENICplus/scplus_pipeline_downsampled/Snakemake/outs/analysis/outs/"
+mat <- HDF5Array::H5ADMatrix(paste0(auc_dir, "16.4_eRegulon_", auc, "_AUC.h5ad"))
+cells <- readLines(paste0(auc_dir, "16.4_eRegulon_", auc, "_AUC_rows.tsv"))[-1]
+features <- readLines(paste0(auc_dir, "16.4_eRegulon_", auc, "_AUC_columns.tsv"))[-1]
+rownames(mat) <- features
+colnames(mat) <- cells 
+metadata <- read.csv(file.path(auc_dir, "16.4_scplus_metadata.csv"))
+so_region <- CreateSeuratObject(counts = mat, meta.data = metadata)
+
+seurat <- readRDS("~/analysis/process-multiome-CZI-PhaseII/outs/11.1_CellularComposition_Subclustering_entireObject.rds")
+seurat@meta.data <- seurat@meta.data %>% dplyr::mutate(
+  annot2 = case_when(annot %in% c("Upper-layer IT", "Deep-layer IT", "Deep-layer CT/6b", "Deep-layer NP", 
+                                  "Amygdala excitatory", "Hippocampal DG") ~ "Excitatory",
+                      annot %in% c("CGE interneuron", "MGE interneuron", "LAMP5/Chd") ~ "Interneuron", 
+                     TRUE ~ annot)) %>% 
+    dplyr::mutate(annot3 = ifelse(annot2 %in% c("Excitatory", "Interneuron"), "Neuron", annot2))
+DefaultAssay(seurat) <- "RNA"
+
+
+
+```
+
+## A) Dotplot Positively associated eRegulons + example scatterplots 
+
+```{r, fig.width=4, fig.height=4}
+region = "entireObject"
+
+lapply(c("Neuron", "Excitatory", "Interneuron", ct_ordered), function(ct){
+  
+  lapply(c("gene", "region"), function(auc){
+    
+    if (auc == "gene"){
+      so <- so_gene
+    } else{
+      so <- so_region
+    }
+    
+    tryCatch({
+      
+      ct_data <- filtered_data %>% filter(celltype == ct)
+      sig_eregulons <- ct_data %>% pull(selected_eregulon_name)
+      
+      # Clean sig_eregulon names the same way psupertime column names are cleaned
+      sig_eregulons_clean <- sig_eregulons %>%
+        str_replace_all("\\(|\\)|/", ".") %>%
+        str_replace_all("\\+", "plus") %>%
+        str_replace_all("-", ".") %>%
+        str_replace_all(" ", "") %>%
+        unique()
+      
+      # Load psupertime object (contains AUCs)
+      psuper <- readRDS(paste0("results/objects/", region, "/16.8_psupertime_object_", 
+                               str_remove_all(ct, " |-|/"), "_", auc, ".rds"))
+      
+      pseudotime <- psuper$proj_dt 
+      rownames(pseudotime) <- pseudotime$cell_id
+      
+      # Extract AUCs
+      zscores <- psuper[["x_data"]] %>%
+        as.data.frame() %>%
+        rownames_to_column("cell_id")
+      
+      # Clean column names using the same rules
+      colnames(zscores) <- colnames(zscores) %>%
+        str_replace_all("\\(|\\)|/", ".") %>%
+        str_replace_all("\\+", "plus") %>%
+        str_replace_all("-", ".") %>%
+        str_replace_all(" ", "")
+      
+      # Find intersection between available columns and requested regulons
+      matched_cols <- intersect(sig_eregulons_clean, colnames(zscores))
+      
+      if (length(matched_cols) == 0) {
+        message(paste0("No matching regulons found for ", ct, " (", auc, ")"))
+        return(NULL)
+      }
+      
+      # Keep only matched regulons
+      zscores <- zscores %>% select(cell_id, all_of(matched_cols))
+      
+      # Merge pseudotime + cell metadata
+      df <- full_join(pseudotime, zscores, by = "cell_id")
+      #meta <- FetchData(so, vars = "label_input") %>% 
+      #  rownames_to_column("cell_id")
+      #df <- left_join(df, meta, by = "cell_id")
+      
+      # Long format for ggplot
+      df_long <- reshape2::melt(df, id.vars = c("psuper", "label_input", "cell_id", "label_psuper")) %>% 
+        dplyr::filter(variable %in% sig_eregulons_clean )
+      
+      # Plot each regulon
+      
+      for (var in unique(df_long$variable)){
+        
+        df_plot <- df_long %>% filter(variable == var)
+        
+        print(
+          ggplot(df_plot, aes(x = psuper, y = value, color = label_input)) + 
+            geom_point(size = 0.6, alpha = 0.7) +
+            geom_smooth(color = "black", method = "lm", se = FALSE) +
+            facet_wrap(~variable, scales = "free") + 
+            scale_color_manual(values = age_pal) + 
+            labs(
+              title = paste0(ct, " – ", var),
+              x = "Pseudotime",
+              y = "Z-scored AUC"
+            ) +
+            theme_bw() 
+        )
+        
+        ggsave(paste0("plots/entireObject/topActivators_scatterplot_regression_line_", str_remove_all(ct, " |/|-"), "_", str_remove_all(var, "\\(|\\)| |/"), ".svg"),
+           height = 4, 
+           width = 4, 
+           dpi = 600)
+      
+      }
+      
+    }, error = function(e){
+      message(paste0("Error when processing ", ct, " (", auc, "): ", e$message))
+    })
+    
+  })
+})
+
+
+# Make a dotplot with regulon on the x axis, celltype on the y axis, (abs) linear coefficient as size, and p-value as color 
+cts <- c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")
+df_plot <- filtered_data %>%
+  dplyr::filter(celltype %in% cts) %>% dplyr::filter(eregulon %in% top_all$eregulon)
+#df_plot$coeff <- ifelse(df_plot$correlation == "Positive", df_plot$coeff_max, df_plot$coeff_min)
+df_plot$celltype <- factor(df_plot$celltype, levels = cts)
+df_plot <- df_plot %>% dplyr::arrange(desc(correlation), celltype)
+df_plot$eregulon <- factor(df_plot$eregulon, levels = unique(df_plot$eregulon))
+# df_plot$celltype <- factor(df_plot$celltype, levels = rev(cts))
+df_plot$correlation <- factor(df_plot$correlation, levels = c("Positive", "Negative"))
+df_plot$eregulon_formatted <- str_replace(df_plot$eregulon, "_.+_", " (") %>% paste0(")")
+
+# Do separate plots for positive and negative correlations otherwise the order of the eregulons 
+#will be messed up 
+
+# Positive
+df_plot_pos <- df_plot %>% dplyr::filter(correlation == "Positive")
+df_plot_pos$celltype <- factor(df_plot_pos$celltype, levels = cts)
+df_plot_pos$eregulon_formatted <- factor(df_plot_pos$eregulon_formatted, levels = rev(unique(df_plot_pos$eregulon_formatted)))
+ggplot(df_plot_pos, aes(y = eregulon_formatted, x = celltype, size = abs(coeff), color = p.value)) + 
+  geom_point() + 
+  theme_bw() + 
+  theme(axis.text.y = element_text(color = "black", size = 14),
+    axis.text.x = element_text(angle = 90, hjust = 1, color = "black", size = 12), 
+    axis.title = element_text(color = "black", size = 14)) + 
+  scale_x_discrete(drop = FALSE) + 
+  scale_color_gradient(high = "purple1", low = "purple4") + 
+  labs(x = "Cell type", y = "eRegulon", size = "Age linear coefficient", color = "p-value", title = "Positively correlated with age")
+
+ggsave("plots/entireObject/topActivators_DotPlot_Positive.svg",
+       height = 9, 
+       width = 6, 
+       dpi = 600)
+
+
+```
+
+
+## B) Dotplot Negatively associated eRegulons + example scatterplots 
+
+```{r, fig.width=4, fig.height=4}
+region = "entireObject"
+
+lapply(c("Neuron", "Excitatory", "Interneuron", ct_ordered), function(ct){
+  
+  lapply(c("gene", "region"), function(auc){
+    
+    if (auc == "gene"){
+      so <- so_gene
+    } else{
+      so <- so_region
+    }
+    
+    tryCatch({
+      
+      ct_data <- filtered_data %>% filter(celltype == ct)
+      sig_eregulons <- ct_data %>% pull(selected_eregulon_name)
+      
+      # Clean sig_eregulon names the same way psupertime column names are cleaned
+      sig_eregulons_clean <- sig_eregulons %>%
+        str_replace_all("\\(|\\)|/", ".") %>%
+        str_replace_all("\\+", "plus") %>%
+        str_replace_all("-", ".") %>%
+        str_replace_all(" ", "") %>%
+        unique()
+      
+      # Load psupertime object 
+      psuper <- readRDS(paste0("results/objects/", region, "/16.8_psupertime_object_", 
+                               str_remove_all(ct, " |-|/"), "_", auc, ".rds"))
+      
+      pseudotime <- psuper$proj_dt 
+      rownames(pseudotime) <- pseudotime$cell_id
+      
+      # Extract AUCs
+      zscores <- psuper[["x_data"]] %>%
+        as.data.frame() %>%
+        rownames_to_column("cell_id")
+      
+      # Clean column names using the same rules
+      colnames(zscores) <- colnames(zscores) %>%
+        str_replace_all("\\(|\\)|/", ".") %>%
+        str_replace_all("\\+", "plus") %>%
+        str_replace_all("-", ".") %>%
+        str_replace_all(" ", "")
+      
+      # Find intersection between available columns and requested regulons
+      matched_cols <- intersect(sig_eregulons_clean, colnames(zscores))
+      
+      if (length(matched_cols) == 0) {
+        message(paste0("No matching regulons found for ", ct, " (", auc, ")"))
+        return(NULL)
+      }
+      
+      # Keep only matched regulons
+      zscores <- zscores %>% select(cell_id, all_of(matched_cols))
+      
+      # Merge pseudotime + cell metadata
+      df <- full_join(pseudotime, zscores, by = "cell_id")
+      #meta <- FetchData(so, vars = "label_input") %>% 
+      #  rownames_to_column("cell_id")
+      #df <- left_join(df, meta, by = "cell_id")
+      
+      # Long format for ggplot
+      df_long <- reshape2::melt(df, id.vars = c("psuper", "label_input", "cell_id", "label_psuper")) %>% 
+        dplyr::filter(variable %in% sig_eregulons_clean )
+      
+      # Plot each regulon
+      
+      for (var in unique(df_long$variable)){
+        
+        df_plot <- df_long %>% filter(variable == var)
+        
+        print(
+          ggplot(df_plot, aes(x = psuper, y = value, color = label_input)) + 
+            geom_point(size = 0.6, alpha = 0.7) +
+            geom_smooth(color = "black", method = "lm", se = FALSE) +
+            facet_wrap(~variable, scales = "free") + 
+            scale_color_manual(values = age_pal) + 
+            labs(
+              title = paste0(ct, " – ", var),
+              x = "Pseudotime",
+              y = "Z-scored AUC"
+            ) +
+            theme_bw() 
+        )
+        
+        ggsave(paste0("plots/entireObject/topActivators_scatterplot_regression_line_", str_remove_all(ct, " |/|-"), "_", str_remove_all(var, "\\(|\\)| |/"), ".svg"),
+           height = 4, 
+           width = 4, 
+           dpi = 600)
+      
+      }
+      
+    }, error = function(e){
+      message(paste0("Error when processing ", ct, " (", auc, "): ", e$message))
+    })
+    
+  })
+})
+
+
+# Make a dotplot with regulon on the x axis, celltype on the y axis, (abs) linear coefficient as size, and p-value as color 
+cts <- c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")
+df_plot <- filtered_data %>%
+  dplyr::filter(celltype %in% cts) %>% dplyr::filter(eregulon %in% top_all$eregulon)
+#df_plot$coeff <- ifelse(df_plot$correlation == "Positive", df_plot$coeff_max, df_plot$coeff_min)
+df_plot$celltype <- factor(df_plot$celltype, levels = cts)
+df_plot <- df_plot %>% dplyr::arrange(desc(correlation), celltype)
+df_plot$eregulon <- factor(df_plot$eregulon, levels = unique(df_plot$eregulon))
+# df_plot$celltype <- factor(df_plot$celltype, levels = rev(cts))
+df_plot$correlation <- factor(df_plot$correlation, levels = c("Positive", "Negative"))
+df_plot$eregulon_formatted <- str_replace(df_plot$eregulon, "_.+_", " (") %>% paste0(")")
+
+# Do separate plots for positive and negative correlations otherwise the order of the eregulons 
+#will be messed up 
+
+
+# Negative
+df_plot_neg <- df_plot %>% dplyr::filter(correlation == "Negative")
+df_plot_neg$celltype <- factor(df_plot_neg$celltype, levels = cts)
+df_plot_neg$eregulon_formatted <- factor(df_plot_neg$eregulon_formatted, levels = rev(unique(df_plot_neg$eregulon_formatted)))
+ggplot(df_plot_neg, aes(y = eregulon_formatted, x = celltype, size = abs(coeff), color = p.value)) + 
+  geom_point() + 
+  theme_bw() + 
+  theme(axis.text.y = element_text(color = "black", size = 14),
+    axis.text.x = element_text(angle = 90, hjust = 1, color = "black", size = 12), 
+    axis.title = element_text(color = "black", size = 14)) + 
+  scale_x_discrete(drop = FALSE) + 
+  scale_color_gradient(high = "purple1", low = "purple4") + 
+  labs(x = "Cell type", y = "eRegulon", size = "Age linear coefficient", color = "p-value", title = "Negatively correlated with age")
+
+ggsave("plots/entireObject/topActivators_DotPlot_Negative.svg",
+       height = 9, 
+       width = 6, 
+       dpi = 600)
+
+```
+
+## C) Network visualization 
+
+Check FiguresPaper.ipynb
+
+
+# Figure 4 - Functional characterization of age-associated eRegulons
+
+## A) Violin plot of selected gene expression
+
+```{r}
+setwd("~/analysis/process-multiome-CZI-PhaseII/22_metabrain")
+
+# Read data - Feature matrix was called with scenicplus peaks 
+seurat <- readRDS("../outs/aux_so_SCENICplusPeaks_20kcells.rds")
+seurat@meta.data <- seurat@meta.data %>% 
+  mutate(annot2 = case_when(annot %in% c("Upper-layer IT", "Deep-layer IT", "Deep-layer NP", "Deep-layer CT/6b", "Amygdala excitatory", "Hippocampal CA1-3", "Hippocampal DG") ~ "Excitatory",
+                            annot %in% c("CGE interneuron", "MGE interneuron", "LAMP5/Chd") ~ "Interneuron",
+         TRUE ~ annot))
+
+annot_genes <- mcols(Annotation(seurat)) %>% as.data.frame() %>% pull(gene_name)
+seurat <- subset(seurat, annot2 %in% c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"))
+seurat$annot2 <- factor(seurat$annot2, levels = c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"))
+Idents(seurat) <- seurat$annot2
+
+# Get age-associated eregulons 
+data <- read_excel("../16_SCENICplus/16.8_psupertime/results/objects/psupertime_relevant_eregulons.xlsx", sheet = "entireObject")
+data <- data %>% 
+  mutate(class = ifelse(str_detect(eregulon, "\\+/\\+|\\+/-"), "Activator", "Repressor")) %>% 
+  # Focus just on activators 
+  dplyr::filter(class == "Activator") %>% 
+  tidyr::replace_na(list(linear_adj_r_squared_gene_based = 0, linear_adj_r_squared_region_based = 0)) %>% 
+  # mutate(beta_max = pmax(beta_gene_based, beta_region_based, na.rm = TRUE), beta_min = pmin(beta_gene_based, beta_region_based, na.rm = TRUE), coeff_max = pmax(coeff_estimate_gene_based, coeff_estimate_region_based, na.rm = TRUE), coeff_min = pmin(coeff_estimate_gene_based, coeff_estimate_region_based, na.rm = TRUE)) %>%
+  dplyr::filter(mean_tf_expression > 0.1, pct_tf_expression > 0.25)
+
+
+# Get if the selected eregulon was gene or region-based 
+data <- data %>%
+  mutate(
+    selected_eregulon_based = case_when(
+      is.na(coeff_estimate_gene_based) ~ "region",
+      is.na(coeff_estimate_region_based) ~ "gene",
+      correlation == "Positive" & coeff_estimate_gene_based > coeff_estimate_region_based ~ "gene",
+      correlation == "Positive" ~ "region", 
+      correlation == "Negative" & coeff_estimate_gene_based < coeff_estimate_region_based ~ "gene",
+      correlation == "Negative" ~ "region"
+    )
+  )
+
+# Get correct statistics
+data <- data %>%
+  mutate(
+    beta = ifelse(selected_eregulon_based == "gene", beta_gene_based, beta_region_based), 
+    coeff = ifelse(selected_eregulon_based == "gene", coeff_estimate_gene_based, coeff_estimate_region_based),
+    linear_adj_r_squared = ifelse(selected_eregulon_based == "gene", linear_adj_r_squared_gene_based, linear_adj_r_squared_region_based),
+    p.value = ifelse(selected_eregulon_based == "gene", coeff_p_value_gene_based, coeff_p_value_region_based),
+    linear_p_value = ifelse(selected_eregulon_based == "gene", linear_p_value_gene_based, linear_p_value_region_based),
+    mean_auc_in_celltype = ifelse(selected_eregulon_based == "gene", mean_auc_in_celltype_gene_based, mean_auc_in_celltype_region_based)
+  )
+
+# Get the name of the correct regulon (if its region or gene-based)
+data <- data %>%
+  mutate(
+    selected_eregulon_name = ifelse(selected_eregulon_based == "gene", symbol_gene_based, symbol_region_based)
+  ) %>% 
+  mutate(selected_eregulon_formatted = str_replace_all(selected_eregulon_name, "\\.", "-"))
+
+
+# Filter for eRegulons with a adjusted R-squared bigger than 0.1, mean activity >= 0.1
+cts <- c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")
+filtered_data <- data %>% 
+  dplyr::filter(linear_adj_r_squared >= 0.1,
+         mean_auc_in_celltype >= 0.1, 
+         celltype %in% cts) %>% 
+  dplyr::filter(!(celltype == "Oligodendrocyte" & eregulon %in% c("KLF9_direct_+/-", "VEZF1_direct_+/-")), !(celltype == "Excitatory" & eregulon == "ZNF382_direct_+/+")) #upregulated and downregulated if gene or region-based - weird 
+
+selected_eregulons <- filtered_data
+
+# Get eRegulon metadata 
+
+meta_all <- read_tsv("~/analysis/process-multiome-CZI-PhaseII/16_SCENICplus/scplus_pipeline_downsampled/Snakemake/outs/eRegulon_direct.tsv") %>% 
+  bind_rows(read_tsv("~/analysis/process-multiome-CZI-PhaseII/16_SCENICplus/scplus_pipeline_downsampled/Snakemake/outs/eRegulons_extended.tsv"))
+
+# filter for age-associated eregulons 
+meta <- meta_all %>% 
+  dplyr::filter(eRegulon_name %in% unique(selected_eregulons$eregulon))
+meta <- meta %>% full_join(selected_eregulons, by = c("eRegulon_name" = "eregulon"))
+meta$peak_chromosome <- str_split_i(meta$Region, ":", 1)
+meta$peak_start <- str_split_i(meta$Region, ":", 2) %>% 
+  str_split_i("-", 1)
+meta$peak_end <- str_split_i(meta$Region, ":", 2) %>% 
+  str_split_i("-", 2)
+
+
+# Load encode enhancers
+# Load enhancer regions from Encode.
+
+# *********** Encode distal enhancer-like (dELS)
+encode.enh.dist <- data.table::fread("/home/data/assets/ENCODE_ccRES/GRCh38-ccREs.dELS.bed", 
+                                header = FALSE, sep = "\t", 
+                                quote = "", stringsAsFactors = FALSE,
+                                data.table = FALSE, showProgress = FALSE)
+colnames(encode.enh.dist)[1:3] <- c("chr", "start", "end") 
+encode.enh.dist <- methods::as(encode.enh.dist, "GRanges")
+GenomeInfoDb::genome(encode.enh.dist) <- "hg38"
+
+# *********** Encode proximal enhancer-like (pELS)
+encode.enh.prox <- data.table::fread("/home/data/assets/ENCODE_ccRES/GRCh38-ccREs.pELS.bed", 
+                                     header = FALSE, sep = "\t", 
+                                     quote = "", stringsAsFactors = FALSE,
+                                     data.table = FALSE, showProgress = FALSE)
+colnames(encode.enh.prox)[1:3] <- c("chr", "start", "end") 
+encode.enh.prox <- methods::as(encode.enh.prox, "GRanges")
+GenomeInfoDb::genome(encode.enh.prox) <- "hg38"
+
+#################### Enhancer promoter-like 
+# (not in assets folder as I do not have permission to write there)
+encode.proms <- data.table::fread("GRCh38-cCREs.PLS.bed", 
+                                     header = FALSE, sep = "\t", 
+                                     quote = "", stringsAsFactors = FALSE,
+                                     data.table = FALSE, showProgress = FALSE)
+colnames(encode.proms)[1:3] <- c("chr", "start", "end") 
+encode.proms <- methods::as(encode.proms, "GRanges")
+GenomeInfoDb::genome(encode.proms) <- "hg38"
+
+# Calculate overlap
+all_peaks.gr <- GRanges(meta$Region, target_gene = meta$Gene)
+# Overlap distal and proximal enhancers with peaks estimated by SCENIC plus 
+res.enh.prox <- all_peaks.gr[all_peaks.gr %over% encode.enh.prox]
+res.enh.dist <- all_peaks.gr[all_peaks.gr %over% encode.enh.dist]
+res.proms <- all_peaks.gr[all_peaks.gr %over% encode.proms]
+
+
+# Draw links from the end of the peak to the start of the gene it controls 
+library(EnsDb.Hsapiens.v86)
+edb <- EnsDb.Hsapiens.v86
+gene_pos <- genes(edb, filter = ~ symbol %in% meta$Gene) %>%
+  as.data.frame() %>%
+  mutate(symbol = as.character(symbol))
+meta <- left_join(meta, gene_pos, by = c("Gene" = "symbol"))
+meta$gene_chromosome <- paste0("chr", meta$seqnames)
+meta$gene_start <- meta$start
+meta$gene_end <- meta$end
+meta <- dplyr::mutate(meta, across(c("peak_start", "peak_end", "gene_start", "gene_end"),
+                            as.numeric))
+
+
+
+# Create links 
+
+links <- data.frame(
+  link_chr = meta$peak_chromosome,
+  link_start = ifelse(meta$peak_end < meta$gene_start, meta$peak_end, meta$gene_start),
+  link_end = ifelse(meta$peak_start > meta$gene_start, meta$peak_start, meta$gene_start),
+  gene = meta$Gene,
+  importance = meta$importance_R2G
+)
+links <- drop_na(links)
+links <- dplyr::mutate(links, 
+                across(link_start:link_end, as.numeric))
+
+
+# Convert to Links object
+gr.links <- GRanges(
+  seqnames = links$link_chr,
+  ranges = IRanges(start = links$link_start, end = links$link_end),
+  gene = links$gene,
+  score = links$importance
+)
+
+DefaultAssay(seurat) <- "peaks"
+#Links(seurat) <- gr.links  # attach to Seurat object
+
+# Read data with eQTLs overlap 
+library(readxl)
+overlap <- read_excel("22.3_Overlap_eQTLs_SCENICplusGenomicRegions.xlsx")
+overlap$gene_name <- overlap$gene
+
+
+# Violin plot
+
+gene <- "S100B"
+
+so_plot$period <- ifelse(so_plot$age > 10, "Adolescence", "Childhood")
+Idents(so_plot) <- so_plot$period
+
+# Plot gene expression across cell types - Vln Plot
+VlnPlot(seurat, 
+        features = gene, 
+        group.by = "annot2",
+        pt.size = -1,
+        #ncol = 1, 
+        #stack = TRUE, 
+        flip = TRUE,
+        fill.by = "ident", 
+        cols = pal_CZI)  &
+  NoLegend()
+
+ggsave("../outs/Figures/S100B_geneExpressionAcrossCellTypes.svg", 
+       height = 3, 
+       width = 6, 
+       dpi = 600)
+```
+
+
+## B) Coverage Plot + Links and overlap with metabrain eQTLs 
+
+```{r}
+Idents(so_plot) <- so_plot$period
+
+for (gene in c("S100B")){
+
+  cat("  \n  \n  ")
+  cat("#", gene)
+  cat("  \n  \n  ")
+
+
+  tryCatch({
+    
+    # Filter meta for that gene 
+    meta_gene <- meta %>% dplyr::filter(Gene == gene)
+    # Search peaks for that gene overlapping with ENCODE ccres 
+    encode <- meta_gene %>% 
+      dplyr::mutate(encode = case_when(Region %in%  GRangesToString(res.enh.dist, sep = c(":", "-")) ~ "ENCODE distal enhancer",
+                    Region %in% GRangesToString(res.enh.prox, sep = c(":", "-")) ~ "ENCODE proximal enhancer", 
+                    Region %in% GRangesToString(res.proms, sep = c(":", "-")) ~ "ENCODE promoter", 
+                    TRUE ~ NA))
+    encode$color = case_match(encode$encode, "ENCODE promoter" ~ "white", "ENCODE distal enhancer" ~ "red", "ENCODE proximal enhancer" ~ "lightgreen")
+
+    
+    
+    # Filter for links for that gene 
+    links_gene <- links[links$gene == gene,]
+    links.gr <- GRanges(
+      seqnames = links_gene$link_chr,
+      ranges = IRanges(start = links_gene$link_start, end = links_gene$link_end),
+      gene = links_gene$gene,  
+      score = links_gene$importance
+)
+    Links(so_plot) <- links.gr
+    
+    eqtls <- overlap %>%
+      dplyr::filter(gene_name == gene) %>%
+      pull(snp)
+    
+    # Format as GRanges
+    # eqtls_gr <- data.frame(
+    # chromosome = paste0("chr", str_split_i(eqtls, ":", 1)),
+    # start = str_split_i(eqtls, ":", 2) %>% as.numeric()
+    # )
+    # eqtls_gr$end = eqtls_gr$start + 1
+    # eqtls_gr <- GRanges(seqnames = eqtls_gr$chromosome,
+    #                     ranges = IRanges(start = eqtls_gr$start, end = eqtls_gr$end))
+    encode.gr <- GRanges(encode$Region, color = encode$color)
+ 
+    
+    # Define plotting areas
+    offset <- 1000
+      
+      # Define upper and lower GRanges limits for plotting area
+      gr_area <- GRanges(seqnames = as.character(seqnames(links.gr)[1]),
+                         ranges = IRanges(
+                           start = min(start(links.gr)) - offset,
+                           end = max(end(links.gr)) + offset             
+                         )
+      )
+      
+      # Annotation track
+      annot <- Annotation(seurat)
+      annot.gene <- annot[annot$gene_name == gene, ]
+      #Annotation(so_plot) <- annotation.coding
+      Annotation(so_plot) <- annot.gene #only gene location
+      gene_plot <- AnnotationPlot(
+        object = so_plot,
+        region = gr_area
+      ) + ylab("Gene")
+      gene_plot
+      
+      # Peaks track
+      peak_plot <- PeakPlot(
+        object = so_plot,
+        region = gr_area
+      )
+      
+      # Peaks with Diff. Chromatin Accessibility
+      # TO BE DONE 
+      
+      # Links Track
+      links_plot <- LinkPlot(
+        object = so_plot,
+        region = gr_area
+      ) + 
+        ylab(sprintf('%s', 'Links')) + NoLegend()
+    
+    #if (gene %in% annot_genes){
+    cov_plot <- CoveragePlot(
+      object = so_plot,
+      #idents = c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"),
+      # features = gene,
+        region = gr_area,
+        assay = "peaks",
+        links = FALSE,
+        peaks = FALSE,
+        annotation = FALSE,
+        #group.by = "annot",
+        # extend.upstream = 5000,
+        # extend.downstream = 1000,
+        region.highlight = encode.gr
+      ) &
+        scale_fill_manual(values = period_pal)
+ 
+    # Expression plot 
+    expr_plot <- ExpressionPlot(
+        object = so_plot,
+        features = gene,
+        assay = "RNA",
+        slot = 'data'
+        
+      ) &
+        scale_fill_manual(values = period_pal)
+    
+    
+      cat("  \n  \n  ")
+      p <- CombineTracks(
+          plotlist = list(cov_plot, 
+                          gene_plot, 
+                          links_plot, 
+                          #peak_diff_IIa_plot, peak_diff_IIb_plot, 
+                          peak_plot),
+          heights = c(7, 1, 4, 1),
+          expression.plot = expr_plot,
+          widths = c(10, 1)
+        )
+      print(p)
+      cat("  \n  \n  ")
+      
+      
+
+      ggsave(paste0("CoveragePlots/", gene, ".svg"),
+             p,
+             width = 4,
+             height = 3,
+             dpi = 600)
+    #}
+
+      
+      p <- CoveragePlot(
+      object = so_plot,
+      #idents = c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"),
+      # features = gene,
+        region = gr_area,
+        assay = "peaks",
+        links = TRUE,
+        peaks = TRUE,
+        annotation = FALSE,
+        #group.by = "annot",
+        # extend.upstream = 5000,
+        # extend.downstream = 1000,
+        region.highlight = encode.gr
+      ) &
+        scale_fill_manual(values = pal_CZI)
+
+      cat("  \n  \n  ")
+      print(p)
+      cat("  \n  \n  ")
+
+      ggsave(paste0("CoveragePlots/", gene, "_old.svg"),
+             p,
+             width = 4,
+             height = 4,
+             dpi = 600)
+
+      
+  }, error = function(e){
+
+    cat("  \n  \n  ")
+    cat("Could not generate plot for this gene: ", message(e))
+    cat("  \n  \n  ")
+
+  })
+  
+} 
+```
+
+
+## C) Functions of age-associated genes 
+
+```{r}
+# Read in data 
+
+# For supp table 
+df <- lapply(c("Excitatory", "Interneuron", "Astrocyte", "OPC", "Oligodendrocyte"), function(ct){
+  
+  f <- readRDS(paste0("outs/24.2_AgeAssociatedeRegulons_Functions/enrichGO_AllGenes_", ct, ".rds"))
+
+  return(f@result %>%
+           mutate(celltype = ct)
+         )
+  
+}) %>% bind_rows()
+
+write.xlsx(df, 
+           "outs/SuppTable_AgeAssociatedeRegulons_GeneOntology.xlsx",
+           row.names = FALSE
+)
+
+
+
+# For figure 
+df <- lapply(c("Excitatory", "Interneuron", "Astrocyte", "OPC", "Oligodendrocyte"), function(ct){
+  
+  f <- readRDS(paste0("outs/24.2_AgeAssociatedeRegulons_Functions/enrichGO_AllGenes_", ct, ".rds"))
+
+  return(f@result %>%
+           mutate(celltype = ct) %>% 
+           head(4)
+         )
+  
+}) %>% bind_rows()
+
+df
+```
+
+```{r, fig.height = 9, fig.width = 5}
+df <- df %>% 
+  mutate(celltype = factor(celltype, levels = c("Excitatory", "Interneuron", "Astrocyte", "OPC", "Oligodendrocyte")),
+         Description = factor(Description, levels = rev(unique(df$Description))))
+
+ggplot(df, aes(y = Description, x = celltype, size = Count, color = p.adjust)) + 
+  geom_point() + 
+  theme_bw() + 
+  theme(axis.text.y = element_text(color = "black", size = 12),
+    axis.text.x = element_text(angle = 90, hjust = 1, color = "black", size = 12), 
+    axis.title = element_text(color = "black", size = 14)) + 
+  scale_x_discrete(drop = FALSE) + 
+  scale_y_discrete(labels = label_wrap(24)) +
+  scale_color_gradient(high = "blue1", low = "blue4") + 
+  labs(x = "Cell type", y = "GO term", size = "Count", color = "Adjusted\np-value")
+
+ggsave("outs/Figures/Figure_AgeAssociatedeRegulons_Functions.svg",
+       height = 9, 
+       width = 5.5, 
+       dpi = 600)
+```
+
+
+## D) Disease variant enrichment 
+
+```{r}
+# Read results from tests 
+
+results <- c("23.1_Corces_et_al_2020",
+             "23.6_Demontis_et_al_2023",
+             "23.7_ILAE_2023_Epilepsy",
+             "23.8_IQ_Savage_et_al_2018",
+             "23.9_SCZ_Pardinas_et_al_2018",
+             "23.10_Neuroticism_Nagel_et_al_2018"
+             )
+
+res <- lapply(results, function(x) read_excel(paste0("outs/", x, "_results_per_celltype.xlsx")))
+res[[1]] <- res[[1]] %>% select(-target_gene_eqtl)
+res <- bind_rows(res)
+#unique(res$disease)
+res <- dplyr::filter(res, disease != "AD,PD")
+res$disease = factor(res$disease, levels = rev(c("AD", "PD", "ADHD", "ASD", "BPD", "GGE", "IQ", "MDD", "Neuroticism", "OCD", "SCZ")))
+
+# Export as supp table 
+write.xlsx(as.data.frame(res), 
+           "outs/SuppTable_RiskVariantOverlapAgeAssociatedeRegulonRegions.xlsx",
+           row.names = FALSE)
+
+
+```
+
+```{r, fig.height=4, fig.width =5}
+res$logp <- -log10(res$p.value)
+res$significant <- res$p.value < 0.05
+ggplot(res, aes(x = logp, y = disease, color = celltype, size = significant)) +
+  geom_point(alpha = 0.8) +
+  geom_vline(xintercept = -log10(0.05), color = "gray30", linetype = "dashed") +
+  scale_y_discrete(drop = FALSE) +
+  scale_color_manual(values = pal_CZI) +
+  scale_size_manual(values = c(2,5)) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.text.y = element_text(size = 14),
+    axis.text.x = element_text(size = 10),
+    legend.position = "right"
+  ) +
+  labs(
+    x = expression(-log[10](P)),
+    y = NULL,
+    color = "Cell type",
+    size = "Significance"
+  )
+
+ggsave("outs/Figures/Figure_AgeAssociatedeRegulons_DiseaseAssociation.svg",
+       height = 4, 
+       width = 5, 
+       dpi = 600)
+```
+
+## E) Network visualization of selected gene 
+
+Created in cytoscape based on PITPNM2 SCENIC+ metadata.
+
+## F) Violin plot of selected gene expression
+
+```{r}
+setwd("~/analysis/process-multiome-CZI-PhaseII/26_GeneCaseStudy")
+
+# Read data - Feature matrix was called with scenicplus peaks 
+seurat <- readRDS("../outs/aux_so_SCENICplusPeaks_20kcells.rds")
+seurat@meta.data <- seurat@meta.data %>% 
+  mutate(annot2 = case_when(annot %in% c("Upper-layer IT", "Deep-layer IT", "Deep-layer NP", "Deep-layer CT/6b", "Amygdala excitatory", "Hippocampal CA1-3", "Hippocampal DG") ~ "Excitatory",
+                            annot %in% c("CGE interneuron", "MGE interneuron", "LAMP5/Chd") ~ "Interneuron",
+         TRUE ~ annot))
+
+annot_genes <- mcols(Annotation(seurat)) %>% as.data.frame() %>% pull(gene_name)
+seurat <- subset(seurat, annot2 %in% c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"))
+seurat$annot2 <- factor(seurat$annot2, levels = c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"))
+Idents(seurat) <- seurat$annot2
+
+# Get PITPNM2 metadata
+meta <- read.delim("aux_GeneMetadata_PITPNM2.tsv")
+meta$peak_chromosome <- str_split_i(meta$Region, ":", 1)
+meta$peak_start <- str_split_i(meta$Region, ":", 2) %>% 
+  str_split_i("-", 1)
+meta$peak_end <- str_split_i(meta$Region, ":", 2) %>% 
+  str_split_i("-", 2)
+
+
+# Filter for age associated eregulons
+data <- read_excel("../16_SCENICplus/16.8_psupertime/results/objects/psupertime_relevant_eregulons.xlsx", sheet = "entireObject")
+data <- data %>% 
+  mutate(class = ifelse(str_detect(eregulon, "\\+/\\+|\\+/-"), "Activator", "Repressor")) %>% 
+  # Focus just on activators 
+  dplyr::filter(class == "Activator") %>% 
+  tidyr::replace_na(list(linear_adj_r_squared_gene_based = 0, linear_adj_r_squared_region_based = 0)) %>% 
+  # mutate(beta_max = pmax(beta_gene_based, beta_region_based, na.rm = TRUE), beta_min = pmin(beta_gene_based, beta_region_based, na.rm = TRUE), coeff_max = pmax(coeff_estimate_gene_based, coeff_estimate_region_based, na.rm = TRUE), coeff_min = pmin(coeff_estimate_gene_based, coeff_estimate_region_based, na.rm = TRUE)) %>%
+  dplyr::filter(mean_tf_expression > 0.1, pct_tf_expression > 0.25)
+
+
+# Get if the selected eregulon was gene or region-based 
+data <- data %>%
+  mutate(
+    selected_eregulon_based = case_when(
+      is.na(coeff_estimate_gene_based) ~ "region",
+      is.na(coeff_estimate_region_based) ~ "gene",
+      correlation == "Positive" & coeff_estimate_gene_based > coeff_estimate_region_based ~ "gene",
+      correlation == "Positive" ~ "region", 
+      correlation == "Negative" & coeff_estimate_gene_based < coeff_estimate_region_based ~ "gene",
+      correlation == "Negative" ~ "region"
+    )
+  )
+
+# Get correct statistics
+data <- data %>%
+  mutate(
+    beta = ifelse(selected_eregulon_based == "gene", beta_gene_based, beta_region_based), 
+    coeff = ifelse(selected_eregulon_based == "gene", coeff_estimate_gene_based, coeff_estimate_region_based),
+    linear_adj_r_squared = ifelse(selected_eregulon_based == "gene", linear_adj_r_squared_gene_based, linear_adj_r_squared_region_based),
+    p.value = ifelse(selected_eregulon_based == "gene", coeff_p_value_gene_based, coeff_p_value_region_based),
+    linear_p_value = ifelse(selected_eregulon_based == "gene", linear_p_value_gene_based, linear_p_value_region_based),
+    mean_auc_in_celltype = ifelse(selected_eregulon_based == "gene", mean_auc_in_celltype_gene_based, mean_auc_in_celltype_region_based)
+  )
+
+# Get the name of the correct regulon (if its region or gene-based)
+data <- data %>%
+  mutate(
+    selected_eregulon_name = ifelse(selected_eregulon_based == "gene", symbol_gene_based, symbol_region_based)
+  ) %>% 
+  mutate(selected_eregulon_formatted = str_replace_all(selected_eregulon_name, "\\.", "-"))
+
+
+# Filter for eRegulons with a adjusted R-squared bigger than 0.1, mean activity >= 0.1
+cts <- c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")
+filtered_data <- data %>% 
+  dplyr::filter(linear_adj_r_squared >= 0.1,
+         mean_auc_in_celltype >= 0.1, 
+         celltype %in% cts) %>% 
+  dplyr::filter(!(celltype == "Oligodendrocyte" & eregulon %in% c("KLF9_direct_+/-", "VEZF1_direct_+/-")), !(celltype == "Excitatory" & eregulon == "ZNF382_direct_+/+")) #upregulated and downregulated if gene or region-based - weird 
+
+selected_eregulons <- filtered_data
+
+
+# Filter for age associated eregulons 
+meta <- meta %>% dplyr::filter(eRegulon_name %in% filtered_data$eregulon)
+
+
+# Load encode enhancers
+# Load enhancer regions from Encode.
+
+# *********** Encode distal enhancer-like (dELS)
+encode.enh.dist <- data.table::fread("/home/data/assets/ENCODE_ccRES/GRCh38-ccREs.dELS.bed", 
+                                header = FALSE, sep = "\t", 
+                                quote = "", stringsAsFactors = FALSE,
+                                data.table = FALSE, showProgress = FALSE)
+colnames(encode.enh.dist)[1:3] <- c("chr", "start", "end") 
+encode.enh.dist <- methods::as(encode.enh.dist, "GRanges")
+GenomeInfoDb::genome(encode.enh.dist) <- "hg38"
+
+# *********** Encode proximal enhancer-like (pELS)
+encode.enh.prox <- data.table::fread("/home/data/assets/ENCODE_ccRES/GRCh38-ccREs.pELS.bed", 
+                                     header = FALSE, sep = "\t", 
+                                     quote = "", stringsAsFactors = FALSE,
+                                     data.table = FALSE, showProgress = FALSE)
+colnames(encode.enh.prox)[1:3] <- c("chr", "start", "end") 
+encode.enh.prox <- methods::as(encode.enh.prox, "GRanges")
+GenomeInfoDb::genome(encode.enh.prox) <- "hg38"
+
+
+all_peaks.gr <- GRanges(meta$Region, target_gene = meta$Gene)
+# Overlap distal and proximal enhancers with peaks estimated by SCENIC plus 
+res.enh.prox <- all_peaks.gr[all_peaks.gr %over% encode.enh.prox]
+res.enh.dist <- all_peaks.gr[all_peaks.gr %over% encode.enh.dist]
+
+
+# Draw links from the end of the peak to the start of the gene it controls 
+library(EnsDb.Hsapiens.v86)
+edb <- EnsDb.Hsapiens.v86
+gene_pos <- genes(edb, filter = ~ symbol %in% meta$Gene) %>%
+  as.data.frame() %>%
+  mutate(symbol = as.character(symbol))
+meta <- left_join(meta, gene_pos, by = c("Gene" = "symbol"))
+meta$gene_chromosome <- paste0("chr", meta$seqnames)
+meta$gene_start <- meta$start
+meta$gene_end <- meta$end
+meta <- dplyr::mutate(meta, across(c("peak_start", "peak_end", "gene_start", "gene_end"),
+                            as.numeric))
+
+meta
+
+# Create links 
+
+links <- data.frame(
+  link_chr = meta$peak_chromosome,
+  link_start = ifelse(meta$peak_end < meta$gene_start, meta$peak_end, meta$gene_start),
+  link_end = ifelse(meta$peak_start > meta$gene_start, meta$peak_start, meta$gene_start),
+  gene = meta$Gene,
+  importance = meta$importance_R2G
+)
+links <- drop_na(links)
+links <- dplyr::mutate(links, 
+                across(link_start:link_end, as.numeric))
+
+
+# Convert to Links object
+gr.links <- GRanges(
+  seqnames = links$link_chr,
+  ranges = IRanges(start = links$link_start, end = links$link_end),
+  gene = links$gene,  
+  score = links$importance
+)
+DefaultAssay(seurat) <- "peaks"
+Links(seurat) <- gr.links  # attach to Seurat object
+
+
+# Plot PITPNM2
+gene <- "PITPNM2"
+
+# Plot gene expression across cell types - Vln Plot
+VlnPlot(seurat, 
+        features = gene, 
+        group.by = "annot2",
+        pt.size = -1,
+        #ncol = 1, 
+        #stack = TRUE, 
+        flip = TRUE,
+        fill.by = "ident", 
+        cols = pal_CZI)  &
+  NoLegend()
+
+ggsave(paste("../outs/Figures/" , gene, "_geneExpressionAcrossCellTypes.svg"), 
+       height = 3, 
+       width = 6, 
+       dpi = 600)
+```
+
+
+## G) Coverage Plot + Links and overlap with genetic risk variants 
+
+
+```{r}
+seurat$period <- ifelse(seurat$age > 10, "Adolescence", "Childhood")
+seurat$period <- factor(seurat$period, levels = c("Childhood", "Adolescence"))
+Idents(seurat) <- seurat$period
+
+so_plot <- seurat
+
+# Plot coverage plot for interneurons and excitatory neurons
+# this gene is only differentially expressed in interneurons 
+for (ct in c("Interneuron")){
+
+  seurat_ct <- subset(seurat, annot2 == ct)
+  Links(seurat_ct) <- Links(seurat)
+  
+  # Plot coverage plots
+  tryCatch({
+    
+      # eqtls <- overlap %>%
+      #   dplyr::filter(gene_name == gene) %>%
+      #   pull(snp)
+      # # Format as GRanges
+      # eqtls_gr <- data.frame(
+      # chromosome = paste0("chr", str_split_i(eqtls, ":", 1)),
+      # start = str_split_i(eqtls, ":", 2) %>% as.numeric()
+      # )
+      # eqtls_gr$end = eqtls_gr$start + 1
+      # eqtls_gr <- GRanges(seqnames = eqtls_gr$chromosome,
+      #                     ranges = IRanges(start = eqtls_gr$start, end = eqtls_gr$end))
+    
+    dars <- read.delim(paste0("../outs/26_GeneCaseStudy_Regions_DARs_", ct, ".tsv"))
+    dars.sig <- dars %>% 
+      dplyr::filter(Adjusted_pval < 0.05, abs(Log2FC) > log2(1.5))
+    # Format as GRanges
+    # dars_gr <- data.frame(
+    # chromosome = str_split_i(dars.sig$Region, ":", 1),
+    # start = str_split_i(dars.sig$Region, ":", 2) %>% str_split_i("-", 1) %>% as.numeric(), 
+    # end = str_split_i(dars.sig$Region, ":", 2) %>% str_split_i("-", 2) %>% as.numeric()
+    # )
+    # dars_gr <- GRanges(seqnames = dars_gr$chromosome,
+    #                     ranges = IRanges(start = dars_gr$start, end = dars_gr$end))
+    # Add in the links df if that link is differentially accessible 
+    meta$diff.peaks <- meta$Region %in% dars.sig$Region
+    
+    
+    # Filter meta for that gene 
+    #meta_gene <- meta %>% dplyr::filter(Gene == gene)
+    # Search peaks for that gene overlapping with ENCODE ccres 
+    encode <- meta %>% 
+      dplyr::mutate(encode = case_when(Region %in%  GRangesToString(res.enh.dist, sep = c(":", "-")) ~ "ENCODE distal enhancer",
+                    Region %in% GRangesToString(res.enh.prox, sep = c(":", "-")) ~ "ENCODE proximal enhancer", 
+                    TRUE ~ NA))
+    encode$color = case_match(encode$encode, "ENCODE promoter" ~ "white", "ENCODE distal enhancer" ~ "red", "ENCODE proximal enhancer" ~ "green")
+
+    
+    
+    # Filter for links for that gene 
+    links_gene <- links[links$gene == gene,]
+    links.gr <- GRanges(
+      seqnames = links_gene$link_chr,
+      ranges = IRanges(start = links_gene$link_start, end = links_gene$link_end),
+      gene = links_gene$gene,  
+      score = links_gene$importance
+)
+    Links(so_plot) <- links.gr
+    
+    # eqtls <- overlap %>%
+    #   dplyr::filter(gene_name == gene) %>%
+    #   pull(snp)
+    
+    # Format as GRanges
+    # eqtls_gr <- data.frame(
+    # chromosome = paste0("chr", str_split_i(eqtls, ":", 1)),
+    # start = str_split_i(eqtls, ":", 2) %>% as.numeric()
+    # )
+    # eqtls_gr$end = eqtls_gr$start + 1
+    # eqtls_gr <- GRanges(seqnames = eqtls_gr$chromosome,
+    #                     ranges = IRanges(start = eqtls_gr$start, end = eqtls_gr$end))
+    encode.gr <- GRanges(encode$Region, color = encode$color)
+ 
+    
+    # Define plotting areas
+    offset <- 1000
+      
+      # Define upper and lower GRanges limits for plotting area
+      gr_area <- GRanges(seqnames = as.character(seqnames(links.gr)[1]),
+                         ranges = IRanges(
+                           start = min(start(links.gr)) - offset,
+                           end = max(end(links.gr)) + offset             
+                         )
+      )
+      
+      # Annotation track
+      annot <- Annotation(seurat)
+      annot.gene <- annot[annot$gene_name == gene, ]
+      #Annotation(so_plot) <- annotation.coding
+      Annotation(so_plot) <- annot.gene #only gene location
+      gene_plot <- AnnotationPlot(
+        object = so_plot,
+        region = gr_area
+      ) + ylab("Gene")
+      gene_plot
+      
+      # Peaks track
+      peak_plot <- PeakPlot(
+        object = so_plot,
+        region = gr_area
+      )
+      
+      # Peaks with Diff. Chromatin Accessibility
+      peaks.diff <- meta[meta$diff.peaks, ]
+      peak_diff_plot <- PeakPlot(
+        object = so_plot,
+        peaks = GRanges(seqnames = peaks.diff$peak_chromosome, ranges = IRanges(start = peaks.diff$peak_start, end = peaks.diff$peak_end)),
+        color = "red",
+        region = gr_area
+      )
+      
+      # Peaks overlapping disease-associated regions 
+      peaks_disease <- read_excel("../outs/SuppTable_RiskVariantOverlapAgeAssociatedeRegulonRegions.xlsx")
+      # Filter for the ones in metadata 
+      peaks_disease <- peaks_disease %>% 
+        dplyr::filter(region_hg38 %in% meta$Region)
+      peaks_disease.gr <- GRanges(peaks_disease$region_hg38)
+      peaks_disease_plot <- PeakPlot(
+        object = so_plot,
+        peaks = peaks_disease.gr,
+        color = "orange",
+        region = gr_area
+      )
+      
+      
+      # Links Track
+      links_plot <- LinkPlot(
+        object = so_plot,
+        region = gr_area
+      ) + 
+        ylab(sprintf('%s', 'Links')) + NoLegend()
+    
+    # # Make a genomic ranges consisting of the union of dars.gr and encode.gr
+    #   dars.gr <- GRanges(seqnames = peaks.diff$peak_chromosome, ranges = IRanges(start = peaks.diff$peak_start, end = peaks.diff$peak_end), color = "grey")
+    #   highlight.gr <- c(dars.gr, encode.gr)
+      
+    #if (gene %in% annot_genes){
+    cov_plot <- CoveragePlot(
+      object = so_plot,
+      #idents = c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"),
+      # features = gene,
+        region = gr_area,
+        assay = "peaks",
+        links = FALSE,
+        peaks = FALSE,
+        annotation = FALSE,
+        #group.by = "annot",
+        # extend.upstream = 5000,
+        # extend.downstream = 1000,
+        region.highlight = encode.gr
+      ) &
+        scale_fill_manual(values = period_pal)
+ 
+    # Expression plot 
+    expr_plot <- ExpressionPlot(
+        object = so_plot,
+        features = gene,
+        assay = "RNA",
+        slot = 'data'
+        
+      ) &
+        scale_fill_manual(values = period_pal)
+    
+    
+      cat("  \n  \n  ")
+      p <- CombineTracks(
+          plotlist = list(cov_plot, 
+                          gene_plot, 
+                          peaks_disease_plot, 
+                          links_plot, 
+                          #peak_diff_plot,
+                          #peak_diff_IIa_plot, peak_diff_IIb_plot, 
+                          peak_plot),
+          heights = c(7, 1, 1, 4, 1),
+          expression.plot = expr_plot,
+          widths = c(10, 1)
+        )
+      print(p)
+      cat("  \n  \n  ")
+      
+      
+
+      ggsave(paste0("CoveragePlots/", gene, ".svg"),
+             p,
+             width = 4,
+             height = 3,
+             dpi = 600)
+    #}
+
+
+      
+  }, error = function(e){
+
+    cat("  \n  \n  ")
+    cat("Could not generate plot for this gene: ", message(e))
+    cat("  \n  \n  ")
+
+  })
+  
+} 
+  
+```
+
+
+# Figure S2
+
+### A) Clustering 
+
+```{r, fig.height = 6, fig.width = 8}
+
+figs1a <- DimPlot(so, 
+                  reduction = "umap.joint", 
+                  group.by = "seurat_clusters", 
+                  cols = set_qual_pal(length(unique(so$seurat_clusters)))) +
+            labs(title = "Clustering") +
+            theme(plot.title = element_text(size = 24),
+                  legend.position = "none")
+
+figs1a <- LabelClusters(figs1a,
+                      "seurat_clusters",
+                      repel = TRUE, 
+                      box = TRUE,
+                      size = 6,
+                      fill = "white",  
+                      segment.color = 'grey50',
+                      fontface = 'bold',
+                      alpha = 0.5,
+                      segment.alpha = 0.8,
+                      label.size = NA,
+                      force = 2,
+                      segment.size = 0.5,
+                      arrow = arrow(length = unit(0.01, 'npc'))
+  )
+
+figs1a
+
+# Export as svg 
+ggsave("outs/Figures/FigureS2A_clustering_multiome.svg",
+       figs1a,
+       dpi = 300,
+       height = 6, 
+       width = 8)
+```
+
+
+### B) Heatmap - proportion of cell type per cluster  
+
+```{r, fig.height = 6, fig.width=9}
+res <- so@meta.data %>% 
+  dplyr::count(seurat_clusters, annot)
+
+# Cell type frequency by cluster
+g2 <- res %>%
+  group_by(seurat_clusters) %>%
+  dplyr::mutate(cnt = sum(n)) %>%
+  dplyr::mutate(freq = (n / cnt)
+)
+
+mat <- g2 %>% 
+  select(c("seurat_clusters", "annot", "freq"))
+
+data_wide <- dcast(mat, seurat_clusters ~ annot, value.var="freq") %>% 
+  arrange(seurat_clusters)
+
+rownames(data_wide) <- paste0("C_", data_wide$seurat_clusters)
+
+figs2b <- pheatmap(data_wide[, -1],
+         cluster_rows = F,
+         cluster_cols = F,
+         #scale = "row",
+         scale = "none",
+         #breaks = seq(0, 0.5, by=0.01),
+         color = brewer.pal(9, "BuPu"),
+         fontsize_row = 9,
+         fontsize_col = 18
+         )
+
+# Export as svg 
+ggsave("outs/Figures/FigureS2B_multiome_clusterCellularComposition_heatmap.svg",
+       figs2b,
+       dpi = 300, 
+       height = 6, 
+       width = 9)
+```
+
+## C) Sample composition by cluster
+
+```{r, fig.width = 6, fig.height = 3}
+
+Idents(so) <- "annot"
+unique(so$sample)
+
+df <- so@meta.data %>% 
+  mutate(seurat_clusters = as.numeric(as.character(seurat_clusters)))
+levels_clusters <- unique(df$seurat_clusters)
+df <- df %>%
+  mutate(seurat_clusters = factor(seurat_clusters, levels = rev(sort(levels_clusters)))) %>% 
+  mutate(sample = factor(sample, levels = rev(sort(unique(so$sample)))))
+
+clust_lvl_prop(df = df, 
+               col_palette = sample_pal, 
+               lvl_analysis = "sample") +
+  theme(legend.position = "left",
+        axis.title = element_text(size = 14),
+        axis.text = element_text(size = 12), 
+        axis.text.y = element_text(size = 10)) + 
+  labs(fill = "Sample") + 
+  #scale_y_continuous(limits = range(df$seurat_clusters), breaks = seq(range(df$seurat_clusters))) + 
+  scale_x_continuous(limits = c(0, 1.4))
+
+ggsave("outs/Figures/FigureS2C_multiome_sampleCompositionPerCluster.svg", 
+       height = 5, 
+       width = 16,
+       dpi = 300)
+```
+
+
+## D) Cellular Composition for each sample
+
+```{r}
+df <- so@meta.data %>% 
+  mutate(seurat_clusters = as.numeric(as.character(seurat_clusters)))
+levels_clusters <- unique(df$seurat_clusters)
+df <- df %>% 
+  mutate(seurat_clusters = factor(seurat_clusters, levels = rev(sort(levels_clusters))), 
+         sample = factor(sample, levels = rev(unique(so$sample))))
+cell_types <- ct_ordered
+df <- df %>% mutate(consensus.annot.simp = factor(annot, levels = rev(cell_types)))
+```
+
+```{r, fig.height = 3, fig.width = 6}
+
+# counts
+data <- df %>% 
+  dplyr::group_by(sample) %>% 
+  dplyr::mutate(count_cluster = n()) %>% 
+  dplyr::group_by(sample, consensus.annot.simp) %>% 
+  dplyr::mutate(count_level_cluster = n()) %>% 
+  dplyr::ungroup() %>% 
+  dplyr::select(consensus.annot.simp, sample,
+                count_cluster, count_level_cluster) %>% 
+  distinct()
+
+# proportions for readability
+data <- data %>% 
+  dplyr::mutate(prop_level_cluster = count_level_cluster / count_cluster)
+
+# Now plot data for selected level proportions
+plot_data <- data %>% dplyr::select(consensus.annot.simp, count_cluster, prop_level_cluster, count_level_cluster, sample) %>% distinct() #%>% arrange(desc(consensus.annot.simp))
+
+plot_labels <- plot_data %>% 
+  dplyr::group_by(sample) %>% 
+  dplyr::summarise(label_level = paste(count_level_cluster, collapse = ", "))
+
+# Put the samples in order grouped by region 
+plot_data$sample <- factor(plot_data$sample, levels = rev(c("G168_N_A", "G228_N_A", "G243_N_A", "G133_N_FL", "G168_N_ATL", "G168_N_TL", "G206_N_ATL", "G228_N_ATL", "G249_N_TL", "G168_N_H", "G206_N_H", "G243_N_H", "G249_N_H")))
+
+
+prop_plot <- ggplot(plot_data, aes(x = prop_level_cluster, y = sample)) +
+  geom_bar(aes(fill = consensus.annot.simp), stat = "identity") + 
+  geom_text(data = plot_labels,
+            aes(x  = 1.03, y = sample, label = label_level), hjust = 0,
+            size = 2.5) +
+  coord_cartesian(clip = "off") + 
+  scale_fill_manual(values = pal_CZI) +  
+  theme(panel.background = element_blank(), 
+        legend.position = "left",
+        legend.title = element_blank(), 
+        axis.text = element_text(size = 12), 
+        axis.title = element_text(size = 14)) + 
+  xlim(0, 1.4) +
+  ylab("Sample") +
+  xlab("Proportion of cells from each cell type")  +
+  guides(fill = guide_legend(reverse = T)) 
+prop_plot
+
+ggsave("outs/Figures/FigureS2D_CellularCompositionPerSample_multiome.svg", 
+       plot = prop_plot, 
+       height = 5, 
+       width = 20, 
+       dpi = 300)
+```
+
+
+# Figure S3 - Cellular Composition 
+
+## A) Childhood vs Adolescence
+
+
+ Childhood vs. Adolescence 
+
+- Childhood: 10 years or less
+- Adolescence: more than 10 years
+
+
+```{r}
+so <- readRDS("outs/5.3_so_multiome_CleanFinalObject.rds")
+```
+
+
+```{r}
+so$annot <- factor(so$annot, levels = ct_ordered)
+so$period <- ifelse(so$age > 10, "Adolescence", "Childhood")
+```
+
+
+### Entire Object 
+
+```{r}
+## Load embeddings 
+seurat <- so
+region <- "entireObject"
+seurat$genotype <- ifelse(seurat$age > 10, "Adolescence", "Childhood")
+
+# Prepare embedding - data frame containing seurat metadata information
+seurat_embedding <- seurat@meta.data
+```
+
+
+Proportion of Cell Classes Comparison
+
+Bar Plot:
+
+```{r fig.width = 12, fig.height = 4}
+df <- seurat_embedding
+lvl_analysis <- "annot"
+palette <- period_pal
+
+# Calculate mean and standard error of the mean (SEM) for each group
+
+# Subset column from metadata dataframe pertaining to the analysis level as well as sample information
+cell_pop_df <- df %>% select(!!sym(lvl_analysis), orig.ident, genotype)
+  
+# Calculate counts of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  group_by(orig.ident) %>% 
+  dplyr::mutate(total_sample_count = n()) %>%
+  group_by(!!sym(lvl_analysis), orig.ident) %>% 
+  dplyr::mutate(celltype_count = n()) %>% 
+  ungroup() %>% 
+  distinct()
+
+# Calculate proportions of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  mutate(prop_celltype = celltype_count / total_sample_count)
+
+summary_data <- cell_pop_df %>%
+  group_by(!!sym(lvl_analysis), genotype) %>%
+  dplyr::summarize(mean_prop_celltype = mean(prop_celltype),
+    sem_prop_celltype = sd(prop_celltype) / sqrt(n()))
+
+#Plot
+p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = as.factor(genotype), fill = as.factor(genotype))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  geom_errorbar(aes(xmin = mean_prop_celltype - sem_prop_celltype, 
+                    xmax = mean_prop_celltype + sem_prop_celltype),
+                position = position_dodge(width = 0.9), 
+                width = 0.5) +  # adjust width of error bars as needed
+  theme_bw() +
+  RLG_theme_V2 +
+  xlab("Cell Type Proportion") +
+  ylab("Tissue") + 
+  facet_wrap(~ annot, ncol = 10, scales = "free_x", labeller = labeller(annot = label_wrap_gen(6))) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.3))) +
+  labs(fill = "Tissue") + 
+  scale_fill_manual(values = palette)
+
+plot(p1)
+
+ggsave(paste0("outs/Figures/FigureS2A_CellularComposition_Childhood_vs_Adolescence_", region, "_barplot.svg"),
+       p1,
+       width = 12,
+       height = 4)
+```
+
+
+### Amygdala
+
+```{r}
+## Load embeddings 
+seurat <- amy
+region <- "Amygdala"
+seurat$genotype <- ifelse(seurat$age > 10, "Adolescence", "Childhood")
+
+# Prepare embedding - data frame containing seurat metadata information
+seurat@meta.data <- seurat@meta.data %>% 
+  mutate(annot = factor(annot, levels = ct_ordered))
+seurat_embedding <- seurat@meta.data
+```
+
+
+Proportion of Cell Classes Comparison
+
+Bar Plot:
+
+```{r fig.width = 10, fig.height = 2}
+df <- seurat_embedding
+lvl_analysis <- "annot"
+palette <- period_pal
+
+# Calculate mean and standard error of the mean (SEM) for each group
+
+# Subset column from metadata dataframe pertaining to the analysis level as well as sample information
+cell_pop_df <- df %>% select(!!sym(lvl_analysis), orig.ident, genotype)
+  
+# Calculate counts of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  group_by(orig.ident) %>% 
+  dplyr::mutate(total_sample_count = n()) %>%
+  group_by(!!sym(lvl_analysis), orig.ident) %>% 
+  dplyr::mutate(celltype_count = n()) %>% 
+  ungroup() %>% 
+  distinct()
+
+# Calculate proportions of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  mutate(prop_celltype = celltype_count / total_sample_count)
+
+summary_data <- cell_pop_df %>%
+  group_by(!!sym(lvl_analysis), genotype) %>%
+  dplyr::summarize(mean_prop_celltype = mean(prop_celltype),
+    sem_prop_celltype = sd(prop_celltype) / sqrt(n()))
+
+#Plot
+p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = as.factor(genotype), fill = as.factor(genotype))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  geom_errorbar(aes(xmin = mean_prop_celltype - sem_prop_celltype, 
+                    xmax = mean_prop_celltype + sem_prop_celltype),
+                position = position_dodge(width = 0.9), 
+                width = 0.5) +  # adjust width of error bars as needed
+  theme_bw() +
+  RLG_theme_V2 +
+  xlab("Cell Type Proportion") +
+  ylab("Tissue") + 
+  facet_wrap(~ annot, ncol = length(unique(seurat$annot)), scales = "free_x", labeller = labeller(annot = label_wrap_gen(6))) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.3))) +
+  labs(fill = "Tissue") + 
+  scale_fill_manual(values = palette)
+
+plot(p1)
+
+ggsave(paste0("outs/Figures/FigureS2A_CellularComposition_Childhood_vs_Adolescence_", region, "_barplot.svg"),
+       p1,
+       width = 10,
+       height = 2)
+```
+
+
+### Cortex
+
+```{r}
+## Load embeddings 
+seurat <- cortex
+region <- "Cortex"
+seurat$genotype <- ifelse(seurat$age > 10, "Adolescence", "Childhood")
+
+# Prepare embedding - data frame containing seurat metadata information
+seurat@meta.data <- seurat@meta.data %>% 
+  mutate(annot = factor(annot, levels = ct_ordered))
+seurat_embedding <- seurat@meta.data
+```
+
+
+Proportion of Cell Classes Comparison
+
+Bar Plot:
+
+```{r fig.width = 12, fig.height = 2}
+df <- seurat_embedding
+lvl_analysis <- "annot"
+palette <- period_pal
+
+# Calculate mean and standard error of the mean (SEM) for each group
+
+# Subset column from metadata dataframe pertaining to the analysis level as well as sample information
+cell_pop_df <- df %>% select(!!sym(lvl_analysis), orig.ident, genotype)
+  
+# Calculate counts of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  group_by(orig.ident) %>% 
+  dplyr::mutate(total_sample_count = n()) %>%
+  group_by(!!sym(lvl_analysis), orig.ident) %>% 
+  dplyr::mutate(celltype_count = n()) %>% 
+  ungroup() %>% 
+  distinct()
+
+# Calculate proportions of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  mutate(prop_celltype = celltype_count / total_sample_count)
+
+summary_data <- cell_pop_df %>%
+  group_by(!!sym(lvl_analysis), genotype) %>%
+  dplyr::summarize(mean_prop_celltype = mean(prop_celltype),
+    sem_prop_celltype = sd(prop_celltype) / sqrt(n()))
+
+#Plot
+p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = as.factor(genotype), fill = as.factor(genotype))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  geom_errorbar(aes(xmin = mean_prop_celltype - sem_prop_celltype, 
+                    xmax = mean_prop_celltype + sem_prop_celltype),
+                position = position_dodge(width = 0.9), 
+                width = 0.5) +  # adjust width of error bars as needed
+  theme_bw() +
+  RLG_theme_V2 +
+  xlab("Cell Type Proportion") +
+  ylab("Tissue") + 
+  facet_wrap(~ annot, ncol = length(unique(seurat$annot)), scales = "free_x", labeller = labeller(annot = label_wrap_gen(6))) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.3))) +
+  labs(fill = "Tissue") + 
+  scale_fill_manual(values = palette)
+
+plot(p1)
+
+ggsave(paste0("outs/Figures/FigureS2A_CellularComposition_Childhood_vs_Adolescence_", region, "_barplot.svg"),
+       p1,
+       width = 12,
+       height = 2)
+```
+
+
+### Hippocampus 
+
+```{r}
+## Load embeddings 
+seurat <- hip
+region <- "Hippocampus"
+seurat$genotype <- ifelse(seurat$age > 10, "Adolescence", "Childhood")
+
+# Prepare embedding - data frame containing seurat metadata information
+seurat@meta.data <- seurat@meta.data %>% 
+  mutate(annot = factor(annot, levels = ct_ordered))
+seurat_embedding <- seurat@meta.data
+```
+
+
+Proportion of Cell Classes Comparison
+
+Bar Plot:
+
+```{r fig.width = 11, fig.height = 2}
+df <- seurat_embedding
+lvl_analysis <- "annot"
+palette <- period_pal
+
+# Calculate mean and standard error of the mean (SEM) for each group
+
+# Subset column from metadata dataframe pertaining to the analysis level as well as sample information
+cell_pop_df <- df %>% select(!!sym(lvl_analysis), orig.ident, genotype)
+  
+# Calculate counts of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  group_by(orig.ident) %>% 
+  dplyr::mutate(total_sample_count = n()) %>%
+  group_by(!!sym(lvl_analysis), orig.ident) %>% 
+  dplyr::mutate(celltype_count = n()) %>% 
+  ungroup() %>% 
+  distinct()
+
+# Calculate proportions of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  mutate(prop_celltype = celltype_count / total_sample_count)
+
+summary_data <- cell_pop_df %>%
+  group_by(!!sym(lvl_analysis), genotype) %>%
+  dplyr::summarize(mean_prop_celltype = mean(prop_celltype),
+    sem_prop_celltype = sd(prop_celltype) / sqrt(n()))
+
+#Plot
+p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = as.factor(genotype), fill = as.factor(genotype))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  geom_errorbar(aes(xmin = mean_prop_celltype - sem_prop_celltype, 
+                    xmax = mean_prop_celltype + sem_prop_celltype),
+                position = position_dodge(width = 0.9), 
+                width = 0.5) +  # adjust width of error bars as needed
+  theme_bw() +
+  RLG_theme_V2 +
+  xlab("Cell Type Proportion") +
+  ylab("Tissue") + 
+  facet_wrap(~ annot, ncol = length(unique(seurat$annot)), scales = "free_x", labeller = labeller(annot = label_wrap_gen(6))) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.3))) +
+  labs(fill = "Tissue") + 
+  scale_fill_manual(values = palette)
+
+plot(p1)
+
+ggsave(paste0("outs/Figures/FigureS2A_CellularComposition_Childhood_vs_Adolescence_", region, "_barplot.svg"),
+       p1,
+       width = 11,
+       height = 2)
+```
+
+
+## B) Between regions
+
+```{r, fig.width = 9, fig.height=4}
+# do it for each population
+
+so$period <- ifelse(as.numeric(as.character(so$age)) > 10, "Adolescence", "Childhood")
+
+
+df <- so@meta.data
+lvl_analysis <- "annot"
+palette <- region_pal
+df$genotype <- df$region
+
+# Calculate mean and standard error of the mean (SEM) for each group
+
+# Subset column from metadata dataframe pertaining to the analysis level as well as sample information
+cell_pop_df <- df %>% select(!!sym(lvl_analysis), orig.ident, genotype)
+  
+# Calculate counts of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  group_by(orig.ident) %>% 
+  dplyr::mutate(total_sample_count = n()) %>%
+  group_by(!!sym(lvl_analysis), orig.ident) %>% 
+  dplyr::mutate(celltype_count = n()) %>% 
+  ungroup() %>% 
+  distinct()
+
+# Calculate proportions of each cell class in each sample
+cell_pop_df <- cell_pop_df %>% 
+  mutate(prop_celltype = celltype_count / total_sample_count)
+
+summary_data <- cell_pop_df %>%
+  group_by(!!sym(lvl_analysis), genotype) %>%
+  dplyr::summarize(mean_prop_celltype = mean(prop_celltype),
+    sem_prop_celltype = sd(prop_celltype) / sqrt(n()))
+
+#Plot
+p1 <- ggplot(summary_data, aes(x = mean_prop_celltype, y = as.factor(genotype), fill = as.factor(genotype))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  #geom_point(data = cell_pop_df, aes(x = prop_celltype, y = as.factor(genotype)), color = "black", shape = 20, size = 3) + 
+  geom_errorbar(aes(xmin = mean_prop_celltype - sem_prop_celltype, 
+                    xmax = mean_prop_celltype + sem_prop_celltype),
+                position = position_dodge(width = 0.9), 
+                width = 0.5) +  # adjust width of error bars as needed
+  theme_bw() +
+  RLG_theme_V2 +
+  xlab("Subcluster Proportion") +
+  ylab("Region") + 
+  facet_wrap(~ annot, ncol = 10, scales = "free_x", labeller = labeller(annot = label_wrap_gen(6))) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.3))) +
+  labs(fill = "Region") + 
+  scale_fill_manual(values = palette)
+
+print(p1)
+  
+# To make it easier to assemble the figure 
+p2 <- p1 + 
+  theme(axis.title = element_blank(), 
+        axis.text.y = element_blank(),
+        legend.position = "None")
+  
+ggsave(paste0("outs/Figures/FigureS2B_Barplot_Regions.svg"), 
+       plot = p2,
+       width = 12, 
+       height = 4)
+
+
+```
+
+
+# Figure S4 - Expression of transcription factors of age-associated eRegulons in cell types 
+
+```{r}
+# Get age-associated eRegulons 
+library(readxl)
+data <- read_excel("16_SCENICplus/16.8_psupertime/results/objects/psupertime_relevant_eregulons.xlsx", sheet = "entireObject")
+data <- data %>% 
+  mutate(class = ifelse(str_detect(eregulon, "\\+/\\+|\\+/-"), "Activator", "Repressor")) %>% 
+  # Focus just on activators 
+  dplyr::filter(class == "Activator") %>% 
+  replace_na(list(linear_adj_r_squared_gene_based = 0, linear_adj_r_squared_region_based = 0)) %>% 
+  filter(mean_tf_expression > 0.1, pct_tf_expression > 0.25)
+
+
+# Get if the selected eregulon was gene or region-based 
+data <- data %>%
+  mutate(
+    selected_eregulon_based = case_when(
+      is.na(coeff_estimate_gene_based) ~ "region",
+      is.na(coeff_estimate_region_based) ~ "gene",
+      correlation == "Positive" & coeff_estimate_gene_based > coeff_estimate_region_based ~ "gene",
+      correlation == "Positive" ~ "region", 
+      correlation == "Negative" & coeff_estimate_gene_based < coeff_estimate_region_based ~ "gene",
+      correlation == "Negative" ~ "region"
+      )
+    )
+
+# Get correct statistics
+data <- data %>%
+  mutate(
+    beta = ifelse(selected_eregulon_based == "gene", beta_gene_based, beta_region_based), 
+    coeff = ifelse(selected_eregulon_based == "gene", coeff_estimate_gene_based, coeff_estimate_region_based),
+    linear_adj_r_squared = ifelse(selected_eregulon_based == "gene", linear_adj_r_squared_gene_based, linear_adj_r_squared_region_based),
+    p.value = ifelse(selected_eregulon_based == "gene", coeff_p_value_gene_based, coeff_p_value_region_based),
+    linear_p_value = ifelse(selected_eregulon_based == "gene", linear_p_value_gene_based, linear_p_value_region_based),
+    mean_auc_in_celltype = ifelse(selected_eregulon_based == "gene", mean_auc_in_celltype_gene_based, mean_auc_in_celltype_region_based)
+  )
+
+# Get the name of the correct regulon (if its region or gene-based)
+data <- data %>%
+  mutate(
+    selected_eregulon_name = ifelse(selected_eregulon_based == "gene", symbol_gene_based, symbol_region_based)
+  ) %>% 
+  mutate(selected_eregulon_formatted = str_replace_all(selected_eregulon_name, "\\.", "-"))
+
+
+# Filter for eRegulons with a adjusted R-squared bigger than 0.1, mean activity >= 0.1
+cts <- c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")
+filtered_data <- data %>% 
+  filter(linear_adj_r_squared >= 0.1,
+         mean_auc_in_celltype >= 0.1, 
+         celltype %in% cts) %>% 
+  dplyr::filter(!(celltype == "Oligodendrocyte" & eregulon %in% c("KLF9_direct_+/-", "VEZF1_direct_+/-")), !(celltype == "Excitatory" & eregulon == "ZNF382_direct_+/+")) #upregulated and downregulated if gene or region-based - exclude from analysis 
+
+
+# Get TFs
+tfs <- filtered_data %>% pull(TF) %>% unique()
+```
+
+
+## Dot plot
+
+```{r, fig.width = 7, fig.height= 6}
+so$annot <- factor(so$annot, levels = rev(ct_ordered))
+DotPlot(so,
+        features = tfs,
+        group.by = "annot",
+        cols = "RdBu", 
+        dot.scale = 8, 
+        #scale = FALSE
+        ) + 
+  theme(axis.text.x = element_text(angle = 90, size = 8, hjust = 1), axis.text.y = element_text(size = 12))
+
+ggsave("outs/Figures/Figure_ExpressionOfTFsInAgeAssociatedERegulons_DotPlot_EntireObject.svg", 
+       width = 7,
+       height = 6, 
+       dpi = 600)
+```
+
+
+```{r, fig.width = 7, fig.height= 5}
+so@meta.data <- so@meta.data %>% 
+  mutate(annot2 = case_when(annot %in% c("Upper-layer IT", "Deep-layer IT", "Deep-layer NP", "Deep-layer CT/6b", "Amygdala excitatory", "Hippocampal DG", "Hippocampal CA1-3") ~ "Excitatory", 
+                            annot %in% c("CGE interneuron", "MGE interneuron", "LAMP5/Chd") ~ "Interneuron",
+                            TRUE ~ annot))
+sub <- subset(so, annot2 %in% c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"))
+sub$annot2 <- factor(sub$annot2, levels = rev(c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte")))
+
+# Plot dot plot of these markers 
+DotPlot(sub,
+        features = tfs,
+        group.by = "annot2",
+        cols = "RdBu", 
+        dot.scale = 8, 
+        #scale = FALSE
+        ) + 
+  theme(axis.text.x = element_text(angle = 90, size = 8, hjust = 1), axis.text.y = element_text(size = 12))
+
+ggsave("outs/Figures/Figure_ExpressionOfTFsInAgeAssociatedERegulons_DotPlot_MainCellTypes.svg", 
+       width = 7,
+       height = 5, 
+       dpi = 600)
+
+```
+
+## Violin plots
+
+```{r, fig.width=7, fig.height=12}
+tfs <- filtered_data %>% pull(TF)
+so$annot <- factor(so$annot, levels = ct_ordered)
+VlnPlot(so, 
+        features = tfs, 
+        group.by = "annot",
+        pt.size = -1,
+        #ncol = 1, 
+        stack = TRUE, 
+        flip = TRUE,
+        fill.by = "ident", 
+        cols = pal_CZI)  &
+  NoLegend()
+
+
+ggsave("outs/Figures/Figure_ExpressionOfTFsInAgeAssociatedERegulons_ViolinPlot_EntireObject.svg", 
+       width = 7,
+       height = 12, 
+       dpi = 600)
+```
+
+```{r, fig.width=5, fig.height=14}
+sub$annot2 <- factor(sub$annot2, levels = c("Excitatory", "Interneuron", "Astrocyte", "Microglia", "OPC", "Oligodendrocyte"))
+
+VlnPlot(sub, 
+        features = tfs, 
+        group.by = "annot2",
+        pt.size = -1,
+        #ncol = 1, 
+        stack = TRUE, 
+        flip = TRUE,
+        fill.by = "ident", 
+        cols = pal_CZI)  &
+  NoLegend()
+
+
+ggsave("outs/Figures/Figure_ExpressionOfTFsInAgeAssociatedERegulons_ViolinPlot_MainCellTypes.svg", 
+       width = 5,
+       height = 14, 
+       dpi = 600)
+```
+
+
+
+
+# Reproducibility 
+
+This document was last rendered on: `r Sys.time()`.
+
+<details>
+  <summary>**Session Info**</summary>
+  
+```{r}
+sessionInfo()
+```
+
+</details>
